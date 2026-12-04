@@ -233,13 +233,11 @@ jobs:
           Write-Host "Source application version: $appVersion"
 
       - name: Set up Node.js for the offline Tiptap editor
-        if: steps.source.outputs.build_mode != 'production'
         uses: actions/setup-node@v5
         with:
           node-version: 24
 
       - name: Build the bundled offline Tiptap editor
-        if: steps.source.outputs.build_mode != 'production'
         shell: pwsh
         working-directory: source/editor-web
         run: |
@@ -436,6 +434,26 @@ jobs:
           $installer = Get-ChildItem ./dist/Installer/ScenarioForge-Setup-*.exe -File |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if (-not $installer) { throw "The production Setup.exe package was not created." }
+          # Verify that the installer input contains exactly the freshly built editor.
+          $builtEditor = (Resolve-Path ./src/ScenarioForge/EditorWeb -ErrorAction Stop).Path
+          $publishedEditor = (Resolve-Path ./dist/App/EditorWeb -ErrorAction Stop).Path
+          $builtFiles = @(Get-ChildItem -LiteralPath $builtEditor -Recurse -File)
+          if (-not (Test-Path (Join-Path $builtEditor 'index.html')) -or
+              @($builtFiles | Where-Object Extension -eq '.js').Count -lt 1 -or
+              @($builtFiles | Where-Object Extension -eq '.css').Count -lt 1) {
+            throw 'Fresh Tiptap bundle is incomplete.'
+          }
+          $publishedFiles = @(Get-ChildItem -LiteralPath $publishedEditor -Recurse -File)
+          if ($builtFiles.Count -ne $publishedFiles.Count) { throw 'Published editor file count differs from fresh build.' }
+          foreach ($file in $builtFiles) {
+            $relative = [IO.Path]::GetRelativePath($builtEditor, $file.FullName)
+            $target = Join-Path $publishedEditor $relative
+            if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "Missing editor asset: $relative" }
+            if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $target).Hash) {
+              throw "Editor asset checksum mismatch: $relative"
+            }
+          }
+          Write-Host "Verified fresh editor bundle: $($builtFiles.Count) files, matching SHA-256."
           $nativeRoot = Resolve-Path ./dist/App/runtimes/win-x64/native -ErrorAction Stop
           $vulkanLlama = Join-Path $nativeRoot 'vulkan/llama.dll'
           $vulkanBackend = Join-Path $nativeRoot 'vulkan/ggml-vulkan.dll'
