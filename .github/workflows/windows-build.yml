@@ -19,7 +19,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: scenario-forge-public-windows-${{ github.event.client_payload.source_sha || inputs.source_ref || github.run_id }}
@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[test-check]') || contains(github.event.head_commit.message, '[installer-check]'))
+    if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[test-check]') || contains(github.event.head_commit.message, '[installer-check]') || contains(github.event.head_commit.message, '[production-release]'))
     name: Build Scenario Forge Windows x64
     runs-on: windows-latest
     timeout-minutes: 90
@@ -174,12 +174,17 @@ jobs:
         working-directory: source
         env:
           REQUESTED_SHA: ${{ steps.source.outputs.requested_sha }}
+          EXPECTED_BRANCH: ${{ steps.source.outputs.source_ref }}
+          SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
           $actualSha = (git rev-parse HEAD).Trim().ToLowerInvariant()
           if ($env:REQUESTED_SHA -and $actualSha -ne $env:REQUESTED_SHA.ToLowerInvariant()) {
             throw "Checked out source SHA $actualSha does not match requested SHA $($env:REQUESTED_SHA)."
           }
+          $headers = @{ Authorization = "Bearer $env:SOURCE_READ_TOKEN"; Accept = 'application/vnd.github+json' }
+          $branch = Invoke-RestMethod -Uri ("https://api.github.com/repos/Luncor/ScenarioForge/branches/" + [Uri]::EscapeDataString($env:EXPECTED_BRANCH)) -Headers $headers
+          if ($branch.commit.sha -ne $actualSha) { throw 'Requested source is not the current approved branch head.' }
           "source_sha=$actualSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Verified private source: Luncor/ScenarioForge@$actualSha"
 
@@ -464,7 +469,7 @@ jobs:
 
       - name: Retain verified installer for manual acceptance
         if: steps.source.outputs.build_mode == 'installer-check'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: ScenarioForge-acceptance-${{ steps.version.outputs.app_version }}
           path: source/dist/Installer/ScenarioForge-Setup-${{ steps.version.outputs.app_version }}.exe
@@ -472,7 +477,7 @@ jobs:
           retention-days: 7
 
       - name: Create production SHA-256 update manifest
-        if: false
+        if: steps.source.outputs.build_mode == 'production' && steps.source.outputs.publish_release == 'true'
         shell: pwsh
         working-directory: source
         env:
@@ -512,7 +517,7 @@ jobs:
           Get-Content -LiteralPath $manifestPath
 
       - name: Publish production update release
-        if: false
+        if: steps.source.outputs.build_mode == 'production' && steps.source.outputs.publish_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.app_version }}
@@ -524,4 +529,5 @@ jobs:
             source/dist/Installer/latest.json
           token: ${{ github.token }}
           make_latest: true
+          prerelease: false
           fail_on_unmatched_files: true
