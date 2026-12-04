@@ -29,7 +29,7 @@ jobs:
   build:
     if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[test-check]') || contains(github.event.head_commit.message, '[installer-check]') || contains(github.event.head_commit.message, '[production-release]'))
     name: Build Scenario Forge Windows x64
-    # 0.7.7 verified Lore navigation, export and custom cover framing production release
+    # 0.7.8 shared recent project cover framing regression check
     # 0.7.2 verified fresh editor production publication
     runs-on: windows-latest
     timeout-minutes: 90
