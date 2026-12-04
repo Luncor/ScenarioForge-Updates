@@ -19,7 +19,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: scenario-forge-public-windows-${{ github.event.client_payload.source_sha || inputs.source_ref || github.run_id }}
@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[test-check]')
+    if: github.event_name == 'push' && (contains(github.event.head_commit.message, '[test-check]') || contains(github.event.head_commit.message, '[installer-check]'))
     name: Build Scenario Forge Windows x64
     runs-on: windows-latest
     timeout-minutes: 90
@@ -138,6 +138,10 @@ jobs:
             $checkoutRef = $expectedRef
           }
 
+          if ($env:EVENT_NAME -eq 'push' -and $env:PUBLIC_COMMIT_MESSAGE.Contains('[installer-check]')) {
+            if ($mode -ne 'check' -or $publish -ne 'false') { throw 'Installer validation must never publish.' }
+            $mode = 'installer-check'
+          }
           if ([string]::IsNullOrWhiteSpace($checkoutRef)) {
             throw 'A private source revision or approved source branch is required.'
           }
@@ -301,7 +305,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Scenario Forge isolated STA safety checks failed with exit code $LASTEXITCODE." }
 
       - name: Ensure Inno Setup is available
-        if: steps.source.outputs.build_mode == 'production'
+        if: steps.source.outputs.build_mode == 'production' || steps.source.outputs.build_mode == 'installer-check'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -383,7 +387,7 @@ jobs:
           Write-Host 'No installer or production update manifest is included.'
 
       - name: Publish isolated Scenario Forge Test prerelease
-        if: steps.source.outputs.build_mode == 'test'
+        if: false
         uses: softprops/action-gh-release@v2
         with:
           tag_name: scenarioforge-test-${{ steps.source_version.outputs.app_version }}-run-${{ github.run_id }}
@@ -407,7 +411,7 @@ jobs:
           fail_on_unmatched_files: true
 
       - name: Restore and publish production application
-        if: steps.source.outputs.build_mode == 'production'
+        if: steps.source.outputs.build_mode == 'production' || steps.source.outputs.build_mode == 'installer-check'
         shell: pwsh
         working-directory: source
         run: |
@@ -416,7 +420,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Production Build-Windows.ps1 failed with exit code $LASTEXITCODE." }
 
       - name: Verify production installer and application payload
-        if: steps.source.outputs.build_mode == 'production'
+        if: steps.source.outputs.build_mode == 'production' || steps.source.outputs.build_mode == 'installer-check'
         shell: pwsh
         working-directory: source
         run: |
@@ -447,7 +451,7 @@ jobs:
 
       - name: Read production application version
         id: version
-        if: steps.source.outputs.build_mode == 'production'
+        if: steps.source.outputs.build_mode == 'production' || steps.source.outputs.build_mode == 'installer-check'
         shell: pwsh
         working-directory: source
         run: |
@@ -458,7 +462,7 @@ jobs:
           Write-Host "Production Scenario Forge version: $appVersion"
 
       - name: Create production SHA-256 update manifest
-        if: steps.source.outputs.publish_release == 'true'
+        if: false
         shell: pwsh
         working-directory: source
         env:
@@ -498,7 +502,7 @@ jobs:
           Get-Content -LiteralPath $manifestPath
 
       - name: Publish production update release
-        if: steps.source.outputs.publish_release == 'true'
+        if: false
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.app_version }}
