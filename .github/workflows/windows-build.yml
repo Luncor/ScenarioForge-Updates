@@ -462,6 +462,15 @@ jobs:
           "app_version=$appVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Production Scenario Forge version: $appVersion"
 
+      - name: Retain verified installer for manual acceptance
+        if: steps.source.outputs.build_mode == 'installer-check'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScenarioForge-acceptance-${{ steps.version.outputs.app_version }}
+          path: source/dist/Installer/ScenarioForge-Setup-${{ steps.version.outputs.app_version }}.exe
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Create production SHA-256 update manifest
         if: false
         shell: pwsh
