@@ -248,6 +248,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Tiptap text-metrics unit tests failed with exit code $LASTEXITCODE." }
           npm run build
           if ($LASTEXITCODE -ne 0) { throw "Offline Tiptap editor bundle failed with exit code $LASTEXITCODE." }
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { throw "Browser installation failed." }
+          npm run test:browser
+          if ($LASTEXITCODE -ne 0) { throw "Built editor browser smoke failed." }
 
       - name: Install .NET 10 SDK
         uses: actions/setup-dotnet@v5
