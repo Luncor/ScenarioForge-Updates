@@ -1,0 +1,523 @@
+name: Scenario Forge - Independent Windows x64 validation
+
+on:
+  # Production build requests are committed here, in the public Updates repo.
+  # This avoids spending any private-repository Actions minutes.
+  push:
+    branches:
+      - main
+  repository_dispatch:
+    types:
+      - scenarioforge_build
+      - scenarioforge_test_build
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Test source branch: God Class refactor or isolated Atlas 5 visual branch"
+        required: true
+        default: "development"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scenario-forge-public-windows-${{ github.event.client_payload.source_sha || inputs.source_ref || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[test-check]')
+    name: Build Scenario Forge Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 90
+    outputs:
+      build_mode: ${{ steps.source.outputs.build_mode }}
+      source_sha: ${{ steps.revision.outputs.source_sha }}
+      app_version: ${{ steps.source_version.outputs.app_version }}
+    steps:
+      - name: Validate the requested private source
+        id: source
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          SOURCE_REPOSITORY: ${{ github.event.client_payload.source_repository }}
+          SOURCE_REF: ${{ github.event.client_payload.source_ref }}
+          EVENT_SOURCE_SHA: ${{ github.event.client_payload.source_sha }}
+          INPUT_SOURCE_REF: ${{ inputs.source_ref }}
+          PUBLIC_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $publish = 'false'
+          $requestedSha = ''
+          $allowedTestBranches = @(
+            'development',
+            'visual/atlas5-crimson-frames',
+            'fix/0.6.29-tiptap-viewport-bridge',
+            'fix/0.6.29-tiptap-content-scroll-recovery',
+            'fix/0.6.30-tiptap-input-focus',
+            'fix/0.6.33-tiptap-bridge-editor-polish',
+            'fix/0.6.34-editor-save-voice-popup-behavior',
+            'fix/0.6.35-tiptap-close-recovery',
+            'feature/0.6.36-tiptap-introduction-images',
+            'fix/tiptap-native-document-source-2026-12-03'
+          )
+          if ($env:EVENT_NAME -eq 'repository_dispatch') {
+            if ($env:SOURCE_REPOSITORY -ne 'Luncor/ScenarioForge') {
+              throw "Unexpected source repository: $($env:SOURCE_REPOSITORY)"
+            }
+
+            if ($env:EVENT_ACTION -eq 'scenarioforge_build') {
+              if ($env:SOURCE_REF -ne 'main') {
+                throw "Production builds are restricted to private main. Received: $($env:SOURCE_REF)"
+              }
+              $mode = 'production'
+              $expectedRef = 'main'
+              $publish = 'true'
+            } elseif ($env:EVENT_ACTION -eq 'scenarioforge_test_build') {
+              if (@('development', 'visual/atlas5-crimson-frames', 'fix/0.6.29-tiptap-viewport-bridge', 'fix/0.6.29-tiptap-content-scroll-recovery', 'fix/0.6.30-tiptap-input-focus',
+            'fix/0.6.33-tiptap-bridge-editor-polish',
+            'fix/0.6.34-editor-save-voice-popup-behavior',
+            'fix/0.6.35-tiptap-close-recovery',
+            'feature/0.6.36-tiptap-introduction-images') -notcontains $env:SOURCE_REF) {
+                throw "Test builds are restricted to approved private test branches. Received: $($env:SOURCE_REF)"
+              }
+              $mode = 'test'
+              $expectedRef = $env:SOURCE_REF
+            } else {
+              throw "Unsupported repository_dispatch event: $($env:EVENT_ACTION)"
+            }
+
+            $requestedSha = $env:EVENT_SOURCE_SHA
+            $checkoutRef = $requestedSha
+          } elseif ($env:EVENT_NAME -eq 'push') {
+            # Public Updates commits may request either a production release or
+            # an isolated test build. Both require an exact private source SHA.
+            # Test requests are pinned to an exact private source SHA and may
+            # name one explicitly approved isolated development branch. They
+            # never set publish_release=true.
+            $isProductionRequest = $env:PUBLIC_COMMIT_MESSAGE -match '\[production-release\]'
+            $isTestRequest = $env:PUBLIC_COMMIT_MESSAGE -match '\[test-build\]'
+            $isTestCheckRequest = $env:PUBLIC_COMMIT_MESSAGE -match '\[test-check\]'
+            $requestCount = @(@($isProductionRequest, $isTestRequest, $isTestCheckRequest) | Where-Object { $_ }).Count
+            if ($requestCount -ne 1) {
+              throw 'Public push commits must contain exactly one of [production-release], [test-build] or [test-check].'
+            }
+
+            $shaMatch = [regex]::Match($env:PUBLIC_COMMIT_MESSAGE, 'source-sha=([0-9a-fA-F]{40})')
+            if (-not $shaMatch.Success) {
+              throw 'The public build request does not contain a full source-sha= commit reference.'
+            }
+            $requestedSha = $shaMatch.Groups[1].Value.ToLowerInvariant()
+            $checkoutRef = $requestedSha
+            $branchMatch = [regex]::Match($env:PUBLIC_COMMIT_MESSAGE, 'source-branch=([A-Za-z0-9._/-]+)')
+
+            if ($isProductionRequest) {
+              if ($branchMatch.Success) {
+                throw 'Production requests must not specify a test source-branch.'
+              }
+              $mode = 'production'
+              $expectedRef = 'main'
+              $publish = 'true'
+            } else {
+              $expectedRef = 'development'
+              if ($branchMatch.Success) {
+                $candidateBranch = $branchMatch.Groups[1].Value
+                if ($allowedTestBranches -notcontains $candidateBranch) {
+                  throw "Test builds are not allowed from source branch: $candidateBranch"
+                }
+                $expectedRef = $candidateBranch
+              }
+
+              if ($isTestRequest) {
+                $mode = 'test'
+              } else {
+                # Compile and run the isolated STA safety suite without creating or
+                # publishing a Test ZIP. This keeps development checkpoints cheap.
+                $mode = 'check'
+              }
+            }
+          } else {
+            # A manual run on this public repository is test-only. It cannot
+            # create a production release or update manifest.
+            if ($allowedTestBranches -notcontains $env:INPUT_SOURCE_REF) {
+              throw "Manual builds are test-only and restricted to the approved development branches. Received: $($env:INPUT_SOURCE_REF)"
+            }
+            $mode = 'test'
+            $expectedRef = $env:INPUT_SOURCE_REF
+            $checkoutRef = $expectedRef
+          }
+
+          if ([string]::IsNullOrWhiteSpace($checkoutRef)) {
+            throw 'A private source revision or approved source branch is required.'
+          }
+          if (-not [string]::IsNullOrWhiteSpace($requestedSha) -and $requestedSha -notmatch '^[0-9a-fA-F]{40}$') {
+            throw 'The requested source commit must be a valid 40-character SHA.'
+          }
+
+          "build_mode=$mode" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "source_ref=$expectedRef" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "checkout_ref=$checkoutRef" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "requested_sha=$requestedSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "publish_release=$publish" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Build mode: $mode"
+          Write-Host "Private source branch: $expectedRef"
+          Write-Host "Requested source SHA: $(if ($requestedSha) { $requestedSha } else { '(latest branch head)' })"
+          Write-Host "Production release: $publish"
+
+      - name: Checkout private Scenario Forge source
+        uses: actions/checkout@v4
+        with:
+          repository: Luncor/ScenarioForge
+          ref: ${{ steps.source.outputs.checkout_ref }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Confirm the exact private source revision
+        id: revision
+        shell: pwsh
+        working-directory: source
+        env:
+          REQUESTED_SHA: ${{ steps.source.outputs.requested_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $actualSha = (git rev-parse HEAD).Trim().ToLowerInvariant()
+          if ($env:REQUESTED_SHA -and $actualSha -ne $env:REQUESTED_SHA.ToLowerInvariant()) {
+            throw "Checked out source SHA $actualSha does not match requested SHA $($env:REQUESTED_SHA)."
+          }
+          "source_sha=$actualSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Verified private source: Luncor/ScenarioForge@$actualSha"
+
+      - name: Read source application version and enforce Test sequence
+        id: source_version
+        shell: pwsh
+        working-directory: source
+        env:
+          BUILD_MODE: ${{ steps.source.outputs.build_mode }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $projectPath = Join-Path (Get-Location) 'src/ScenarioForge/ScenarioForge.csproj'
+          [xml]$project = Get-Content -LiteralPath $projectPath -Raw
+          $appVersion = ([string]$project.Project.PropertyGroup.Version).Trim()
+          if ($appVersion -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Expected a numeric major.minor.patch version in ScenarioForge.csproj, got: '$appVersion'."
+          }
+
+          if ($env:BUILD_MODE -eq 'test') {
+            $headers = @{
+              Authorization = "Bearer $env:GH_TOKEN"
+              Accept = 'application/vnd.github+json'
+              'X-GitHub-Api-Version' = '2022-11-28'
+            }
+            $releases = @(Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/releases?per_page=100' -Headers $headers -Method Get)
+            $latestTestVersion = $null
+            foreach ($release in $releases) {
+              $tagMatch = [regex]::Match([string]$release.tag_name, '^scenarioforge-test-(\d+\.\d+\.\d+)-run-\d+$')
+              if ($tagMatch.Success) {
+                $candidate = [version]$tagMatch.Groups[1].Value
+                if ($null -eq $latestTestVersion -or $candidate -gt $latestTestVersion) {
+                  $latestTestVersion = $candidate
+                }
+              }
+            }
+            if ($null -ne $latestTestVersion -and [version]$appVersion -le $latestTestVersion) {
+              throw "Test version $appVersion must be greater than the latest published Test version $latestTestVersion. Bump ScenarioForge.csproj before creating another grouped Test ZIP."
+            }
+            Write-Host "Latest published Test version: $latestTestVersion"
+          }
+
+          "app_version=$appVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Source application version: $appVersion"
+
+      - name: Set up Node.js for the offline Tiptap editor
+        if: steps.source.outputs.build_mode != 'production'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Build the bundled offline Tiptap editor
+        if: steps.source.outputs.build_mode != 'production'
+        shell: pwsh
+        working-directory: source/editor-web
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw "Tiptap dependency installation failed with exit code $LASTEXITCODE." }
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw "Tiptap text-metrics unit tests failed with exit code $LASTEXITCODE." }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw "Offline Tiptap editor bundle failed with exit code $LASTEXITCODE." }
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install Rust toolchain
+        if: steps.source.outputs.build_mode != 'check'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build the Turkish Ahenk Cep helper
+        if: steps.source.outputs.build_mode != 'check'
+        shell: pwsh
+        working-directory: source
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --manifest-path tools/TurkishTts/Cargo.toml --release --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw "Turkish speech helper build failed with exit code $LASTEXITCODE." }
+
+      - name: Confirm pinned .NET SDK
+        shell: pwsh
+        working-directory: source
+        run: |
+          $sdk = dotnet --version
+          Write-Host "Selected SDK: $sdk"
+          if (-not $sdk.StartsWith('10.')) { throw "Expected .NET 10 SDK from global.json, got $sdk." }
+
+      - name: Run portable WPF-free Core checks
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet run --project tests/ScenarioForge.CoreChecks/ScenarioForge.CoreChecks.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw "Scenario Forge portable Core checks failed with exit code $LASTEXITCODE." }
+
+      - name: Compile and verify the production AppPaths profile
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet run --project tests/ScenarioForge.ProductionPathChecks/ScenarioForge.ProductionPathChecks.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw "Scenario Forge production AppPaths checks failed with exit code $LASTEXITCODE." }
+
+      - name: Run isolated STA safety checks
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The app's Tiptap window and its WebView2/RtfPipe references exist only
+          # in Test builds. Pass the Test property to NuGet restore as a global
+          # property for every referenced project, then reuse that restored graph.
+          dotnet restore tests/ScenarioForge.SafetyChecks/ScenarioForge.SafetyChecks.csproj -p:Configuration=Release -p:ScenarioForgeTestBuild=true
+          if ($LASTEXITCODE -ne 0) { throw "Scenario Forge STA Test dependency restore failed with exit code $LASTEXITCODE." }
+          dotnet run --no-restore --project tests/ScenarioForge.SafetyChecks/ScenarioForge.SafetyChecks.csproj --configuration Release -p:ScenarioForgeTestBuild=true
+          if ($LASTEXITCODE -ne 0) { throw "Scenario Forge isolated STA safety checks failed with exit code $LASTEXITCODE." }
+
+      - name: Ensure Inno Setup is available
+        if: steps.source.outputs.build_mode == 'production'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "C:\Program Files (x86)\Inno Setup 7\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 7\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed (exit code $LASTEXITCODE)." }
+          }
+          $isccCommand = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          if ($isccCommand) {
+            Write-Host "Inno Setup compiler: $($isccCommand.Source)"
+          } elseif ($iscc) {
+            Write-Host "Inno Setup compiler: $iscc"
+          } else {
+            $iscc = Get-ChildItem -Path "C:\Program Files (x86)" -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1 -ExpandProperty FullName
+            if (-not $iscc) { throw "ISCC.exe was not found after installing Inno Setup." }
+          }
+
+      - name: Build isolated Scenario Forge Test ZIP
+        if: steps.source.outputs.build_mode == 'test'
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -ExecutionPolicy Bypass -File ./Build-Windows.ps1 -TestBuild
+          if ($LASTEXITCODE -ne 0) { throw "Isolated Scenario Forge Test build failed with exit code $LASTEXITCODE." }
+
+      - name: Verify isolated Test package identity and contents
+        if: steps.source.outputs.build_mode == 'test'
+        shell: pwsh
+        working-directory: source
+        env:
+          APP_VERSION: ${{ steps.source_version.outputs.app_version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:APP_VERSION
+          $package = Resolve-Path "./dist/ScenarioForge-Test-$version.zip" -ErrorAction Stop
+          $inspection = Join-Path $env:RUNNER_TEMP 'scenarioforge-test-package-inspection'
+          if (Test-Path -LiteralPath $inspection) { Remove-Item -LiteralPath $inspection -Recurse -Force }
+          New-Item -ItemType Directory -Path $inspection -Force | Out-Null
+          Expand-Archive -LiteralPath $package.Path -DestinationPath $inspection -Force
+
+          $app = Join-Path $inspection 'App\ScenarioForge.exe'
+          $notes = Join-Path $inspection 'TEST-BUILD-NOTES.txt'
+          $launcher = Join-Path $inspection 'Start-ScenarioForge-Test.bat'
+          if (-not (Test-Path -LiteralPath $app)) { throw 'The isolated test executable is missing.' }
+          if (-not (Test-Path -LiteralPath $notes)) { throw 'TEST-BUILD-NOTES.txt is missing; this may not be an isolated test package.' }
+          if (-not (Test-Path -LiteralPath $launcher)) { throw 'The isolated test launcher is missing.' }
+
+          # This test candidate is the experimental Tiptap prototype. Verify the
+          # local frontend bundle is actually inside the published app payload.
+          $editorRoot = Join-Path $inspection 'App\EditorWeb'
+          $editorIndex = Join-Path $editorRoot 'index.html'
+          $editorScripts = @(Get-ChildItem -LiteralPath (Join-Path $editorRoot 'assets') -Filter '*.js' -File -ErrorAction SilentlyContinue)
+          $editorStyles = @(Get-ChildItem -LiteralPath (Join-Path $editorRoot 'assets') -Filter '*.css' -File -ErrorAction SilentlyContinue)
+          if (-not (Test-Path -LiteralPath $editorIndex)) { throw 'The bundled Tiptap EditorWeb/index.html is missing from the Test package.' }
+          if ($editorScripts.Count -lt 1) { throw 'The bundled Tiptap JavaScript assets are missing from the Test package.' }
+          if ($editorStyles.Count -lt 1) { throw 'The bundled Tiptap CSS assets are missing from the Test package.' }
+
+          if (Get-ChildItem -LiteralPath $inspection -Filter 'ScenarioForge-Setup-*.exe' -File -Recurse) {
+            throw 'A production installer was found inside the test package. Refusing to publish it.'
+          }
+          $productVersion = [string](Get-Item -LiteralPath $app).VersionInfo.ProductVersion
+          if (-not $productVersion.StartsWith($version, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Test executable version ($productVersion) does not match the requested source version ($version)."
+          }
+
+          Write-Host 'Verified isolated Scenario Forge Test package.'
+          Write-Host "Version: $version"
+          Write-Host 'Separate ScenarioForge-Test profile and project root are enforced by the test build.'
+          Write-Host "Bundled Tiptap editor verified: JS=$($editorScripts.Count), CSS=$($editorStyles.Count)."
+          Write-Host 'No installer or production update manifest is included.'
+
+      - name: Publish isolated Scenario Forge Test prerelease
+        if: steps.source.outputs.build_mode == 'test'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: scenarioforge-test-${{ steps.source_version.outputs.app_version }}-run-${{ github.run_id }}
+          name: Scenario Forge TEST ${{ steps.source_version.outputs.app_version }} — Tiptap Editor Usability Fixes — Run #${{ github.run_number }}
+          body: |
+            **TEST BUILD ONLY — NOT A PRODUCTION RELEASE**
+
+            This portable ZIP is built from the exact private development source revision shown below.
+
+            **Tiptap is the authoritative runtime document format.** Existing version-1 converted Tiptap documents remain readable without checking their old legacy-source fingerprints. New saves use a standalone version-2 Tiptap document envelope. The editor, global search, project comparison, Game Hub statistics and export projections read the current Tiptap content rather than treating old text/RTF/XAML files as competing sources.
+
+            Plain-text files and card/note text fields are one-way readable projections from Tiptap. Original RTF and Introduction XAML/XamlPackage files remain archival files and are not used as editor fallbacks. Project ZIP backups include a Windows/Notepad-readable `Readable` folder generated from Tiptap documents; older records without a Tiptap sidecar retain their existing plain-text view in the backup only.
+
+            It runs under the isolated ScenarioForge-Test profile and project root. The production updater is disabled; this package contains no production installer or update manifest and cannot become the public latest release.
+
+            Private source commit: ${{ steps.revision.outputs.source_sha }}
+          files: source/dist/ScenarioForge-Test-${{ steps.source_version.outputs.app_version }}.zip
+          token: ${{ github.token }}
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+
+      - name: Restore and publish production application
+        if: steps.source.outputs.build_mode == 'production'
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -ExecutionPolicy Bypass -File ./Build-Windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Production Build-Windows.ps1 failed with exit code $LASTEXITCODE." }
+
+      - name: Verify production installer and application payload
+        if: steps.source.outputs.build_mode == 'production'
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Resolve-Path ./dist/App/ScenarioForge.exe -ErrorAction Stop
+          $installer = Get-ChildItem ./dist/Installer/ScenarioForge-Setup-*.exe -File |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $installer) { throw "The production Setup.exe package was not created." }
+          $nativeRoot = Resolve-Path ./dist/App/runtimes/win-x64/native -ErrorAction Stop
+          $vulkanLlama = Join-Path $nativeRoot 'vulkan/llama.dll'
+          $vulkanBackend = Join-Path $nativeRoot 'vulkan/ggml-vulkan.dll'
+          $onnxRuntime = Join-Path $nativeRoot 'onnxruntime.dll'
+          if (-not (Test-Path $vulkanLlama)) { throw "Missing Vulkan LLama backend: $vulkanLlama" }
+          if (-not (Test-Path $vulkanBackend)) { throw "Missing Vulkan compute backend: $vulkanBackend" }
+          if (-not (Test-Path $onnxRuntime)) { throw "Missing ONNX Runtime native library: $onnxRuntime" }
+          $turkishTts = Resolve-Path ./dist/App/Tools/TurkishTts/scenarioforge-turkish-tts.exe -ErrorAction Stop
+          $requiredVoices = @('af_heart.npy', 'af_sarah.npy', 'am_michael.npy', 'bf_emma.npy', 'bf_isabella.npy', 'bm_george.npy', 'bm_fable.npy')
+          $voiceFiles = @(Get-ChildItem ./dist/App/voices -Filter '*.npy' -File -Recurse)
+          $missingVoices = @($requiredVoices | Where-Object { $_ -notin $voiceFiles.Name })
+          if ($missingVoices.Count -gt 0) { throw "Missing Kokoro voices: $($missingVoices -join ', ')" }
+          Write-Host "Turkish speech helper: $turkishTts"
+          Write-Host "Kokoro voices verified: $($voiceFiles.Count)"
+          Write-Host "Application: $app"
+          Write-Host ("Application size: {0:N1} MB" -f ((Get-Item $app).Length / 1MB))
+          Write-Host "Installer: $($installer.FullName)"
+          Write-Host ("Installer size: {0:N1} MB" -f ($installer.Length / 1MB))
+          Write-Host "Native Vulkan and ONNX dependencies verified."
+
+      - name: Read production application version
+        id: version
+        if: steps.source.outputs.build_mode == 'production'
+        shell: pwsh
+        working-directory: source
+        run: |
+          [xml]$project = Get-Content ./src/ScenarioForge/ScenarioForge.csproj
+          $appVersion = ([string]$project.Project.PropertyGroup.Version).Trim()
+          if ([string]::IsNullOrWhiteSpace($appVersion)) { throw "Production application version is missing." }
+          "app_version=$appVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Production Scenario Forge version: $appVersion"
+
+      - name: Create production SHA-256 update manifest
+        if: steps.source.outputs.publish_release == 'true'
+        shell: pwsh
+        working-directory: source
+        env:
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = ($env:APP_VERSION ?? '').Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
+            throw "The production application has an invalid version: $version"
+          }
+
+          $installerPath = Join-Path (Resolve-Path ./dist/Installer).Path "ScenarioForge-Setup-$version.exe"
+          if (-not (Test-Path -LiteralPath $installerPath -PathType Leaf)) {
+            throw "The expected production Setup.exe was not found: $installerPath"
+          }
+
+          $updateVersion = $version
+          if ($version -match '^\d+\.\d+\.\d+$') {
+            $updateVersion = "$version.0"
+          }
+
+          $sha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $tag = "v$version"
+          $manifest = [ordered]@{
+            schemaVersion = 1
+            appId = 'ScenarioForge-Tiptap'
+            version = $updateVersion
+            minimumUpdaterVersion = '0.7.0'
+            setupUrl = "https://github.com/Luncor/ScenarioForge-Updates/releases/download/$tag/ScenarioForge-Setup-$version.exe"
+            sha256 = $sha256
+            releaseNotes = "Scenario Forge $version update"
+          }
+
+          $manifestPath = Join-Path (Split-Path -Parent $installerPath) 'latest.json'
+          $manifest | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+          Write-Host "Production update manifest:"
+          Get-Content -LiteralPath $manifestPath
+
+      - name: Publish production update release
+        if: steps.source.outputs.publish_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.app_version }}
+          name: Scenario Forge v${{ steps.version.outputs.app_version }}
+          target_commitish: main
+          body: "Production Windows x64 release built exclusively from Luncor/ScenarioForge main."
+          files: |
+            source/dist/Installer/ScenarioForge-Setup-${{ steps.version.outputs.app_version }}.exe
+            source/dist/Installer/latest.json
+          token: ${{ github.token }}
+          make_latest: true
+          fail_on_unmatched_files: true
