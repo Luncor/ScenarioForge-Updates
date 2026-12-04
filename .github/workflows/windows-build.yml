@@ -51,18 +51,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $publish = 'false'
           $requestedSha = ''
-          $allowedTestBranches = @(
-            'development',
-            'visual/atlas5-crimson-frames',
-            'fix/0.6.29-tiptap-viewport-bridge',
-            'fix/0.6.29-tiptap-content-scroll-recovery',
-            'fix/0.6.30-tiptap-input-focus',
-            'fix/0.6.33-tiptap-bridge-editor-polish',
-            'fix/0.6.34-editor-save-voice-popup-behavior',
-            'fix/0.6.35-tiptap-close-recovery',
-            'feature/0.6.36-tiptap-introduction-images',
-            'fix/tiptap-native-document-source-2026-12-03'
-          )
+          $allowedTestBranches = @('development')
           if ($env:EVENT_NAME -eq 'repository_dispatch') {
             if ($env:SOURCE_REPOSITORY -ne 'Luncor/ScenarioForge') {
               throw "Unexpected source repository: $($env:SOURCE_REPOSITORY)"
@@ -206,6 +195,7 @@ jobs:
             throw "Expected a numeric major.minor.patch version in ScenarioForge.csproj, got: '$appVersion'."
           }
 
+          if ($appVersion -notmatch '^0\.7\.\d+$') { throw 'Main edition requires a 0.7.x source version.' }
           if ($env:BUILD_MODE -eq 'test') {
             $headers = @{
               Authorization = "Bearer $env:GH_TOKEN"
