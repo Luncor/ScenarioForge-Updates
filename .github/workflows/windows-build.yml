@@ -160,7 +160,7 @@ jobs:
           Write-Host "Production release: $publish"
 
       - name: Checkout private Scenario Forge source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: Luncor/ScenarioForge
           ref: ${{ steps.source.outputs.checkout_ref }}
@@ -228,7 +228,7 @@ jobs:
 
       - name: Set up Node.js for the offline Tiptap editor
         if: steps.source.outputs.build_mode != 'production'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
 
@@ -246,7 +246,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Offline Tiptap editor bundle failed with exit code $LASTEXITCODE." }
 
       - name: Install .NET 10 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
 
