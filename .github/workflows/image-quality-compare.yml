@@ -1,0 +1,68 @@
+name: Scenario Forge - Portable image quality comparison
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: contains(github.event.head_commit.message, '[image-quality-check]')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Validate exact diagnostic source
+        id: source
+        shell: pwsh
+        env:
+          REQUEST: ${{ github.event.head_commit.message }}
+          SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:REQUEST -match '\[(production-release|test-check|installer-check|test-build)\]') { throw 'Diagnostic must not request an application build or release.' }
+          $m = [regex]::Match($env:REQUEST, 'source-sha=([a-fA-F0-9]{40})')
+          if (-not $m.Success) { throw 'Exact source SHA required.' }
+          $sha = $m.Groups[1].Value.ToLowerInvariant()
+          $headers = @{ Authorization = "Bearer $env:SOURCE_READ_TOKEN"; Accept = 'application/vnd.github+json' }
+          $branch = Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/development' -Headers $headers
+          if ($branch.commit.sha -ne $sha) { throw 'Source is not the approved development head.' }
+          "sha=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Checkout approved private source
+        uses: actions/checkout@v5
+        with:
+          repository: Luncor/ScenarioForge
+          ref: ${{ steps.source.outputs.sha }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build and verify the standalone x64 utility
+        shell: pwsh
+        working-directory: source
+        env:
+          EXPECTED_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_SHA) { throw 'Source SHA mismatch.' }
+          $out = Join-Path $env:RUNNER_TEMP 'image-quality-compare'
+          dotnet build tools/ImageQualityCompare/ImageQualityCompare.csproj -c Release -o $out
+          if ($LASTEXITCODE -ne 0) { throw 'Utility build failed.' }
+          $required = @('ScenarioForge.ImageQualityCompare.exe','compare.html','pica.min.js','pica-LICENSE.txt','README.txt','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll')
+          foreach ($name in $required) { if (-not (Test-Path (Join-Path $out $name) -PathType Leaf)) { throw "Missing $name" } }
+          Get-ChildItem $out -Filter '*.pdb' -Recurse | Remove-Item -Force
+          $exe = Join-Path $out 'ScenarioForge.ImageQualityCompare.exe'
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -PassThru
+          if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'Utility smoke test timed out.' }
+          if ($process.ExitCode -ne 0) { throw "Utility smoke test failed: $($process.ExitCode)" }
+          Write-Host 'PASS: Four comparison panels rendered and equal physical dimensions verified.'
+          $size = (Get-ChildItem $out -Recurse -File | Measure-Object -Property Length -Sum).Sum
+          Write-Host "Portable payload bytes: $size"
+      - name: Retain only the standalone diagnostic
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScenarioForge-ImageQualityCompare-x64
+          path: ${{ runner.temp }}/image-quality-compare/
+          if-no-files-found: error
+          retention-days: 7
