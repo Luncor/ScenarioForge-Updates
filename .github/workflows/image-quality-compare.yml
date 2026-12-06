@@ -53,8 +53,12 @@ jobs:
           foreach ($name in $required) { if (-not (Test-Path (Join-Path $out $name) -PathType Leaf)) { throw "Missing $name" } }
           Get-ChildItem $out -Filter '*.pdb' -Recurse | Remove-Item -Force
           $exe = Join-Path $out 'ScenarioForge.ImageQualityCompare.exe'
+          $env:SF_QUALITY_SMOKE_LOG = Join-Path $env:RUNNER_TEMP 'image-quality-smoke.log'
           $process = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -PassThru
-          if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'Utility smoke test timed out.' }
+          $finished = $process.WaitForExit(180000)
+          if (-not $finished) { $process.Kill() }
+          if (Test-Path $env:SF_QUALITY_SMOKE_LOG) { Get-Content -LiteralPath $env:SF_QUALITY_SMOKE_LOG }
+          if (-not $finished) { throw 'Utility smoke test timed out.' }
           if ($process.ExitCode -ne 0) { throw "Utility smoke test failed: $($process.ExitCode)" }
           Write-Host 'PASS: Four comparison panels rendered and equal physical dimensions verified.'
           $size = (Get-ChildItem $out -Recurse -File | Measure-Object -Property Length -Sum).Sum
