@@ -49,7 +49,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'image-quality-compare'
           dotnet build tools/ImageQualityCompare/ImageQualityCompare.csproj -c Release -o $out
           if ($LASTEXITCODE -ne 0) { throw 'Utility build failed.' }
-          $required = @('ScenarioForge.ImageQualityCompare.exe','compare.html','pica.min.js','pica-LICENSE.txt','README.txt','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll')
+          $required = @('ScenarioForge.ImageQualityCompare.exe','compare.html','color.html','pica.min.js','pica-LICENSE.txt','README.txt','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll')
           foreach ($name in $required) { if (-not (Test-Path (Join-Path $out $name) -PathType Leaf)) { throw "Missing $name" } }
           Get-ChildItem $out -Filter '*.pdb' -Recurse | Remove-Item -Force
           $exe = Join-Path $out 'ScenarioForge.ImageQualityCompare.exe'
@@ -60,7 +60,15 @@ jobs:
           if (Test-Path $env:SF_QUALITY_SMOKE_LOG) { Get-Content -LiteralPath $env:SF_QUALITY_SMOKE_LOG }
           if (-not $finished) { throw 'Utility smoke test timed out.' }
           if ($process.ExitCode -ne 0) { throw "Utility smoke test failed: $($process.ExitCode)" }
-          Write-Host 'PASS: Four comparison panels rendered and equal physical dimensions verified.'
+          Write-Host 'PASS: V3 color diagnostic smoke test.'
+          Remove-Item -LiteralPath $env:SF_QUALITY_SMOKE_LOG -ErrorAction SilentlyContinue
+          $process = Start-Process -FilePath $exe -ArgumentList '--resampling','--smoke-test' -PassThru
+          $finished = $process.WaitForExit(180000)
+          if (-not $finished) { $process.Kill() }
+          if (Test-Path $env:SF_QUALITY_SMOKE_LOG) { Get-Content -LiteralPath $env:SF_QUALITY_SMOKE_LOG }
+          if (-not $finished) { throw 'V2 regression smoke test timed out.' }
+          if ($process.ExitCode -ne 0) { throw "V2 regression smoke test failed: $($process.ExitCode)" }
+          Write-Host 'PASS: V2 resampling regression smoke test.'
           $size = (Get-ChildItem $out -Recurse -File | Measure-Object -Property Length -Sum).Sum
           Write-Host "Portable payload bytes: $size"
       - name: Retain only the standalone diagnostic
