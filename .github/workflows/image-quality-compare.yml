@@ -49,7 +49,27 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'image-quality-compare'
           dotnet build tools/ImageQualityCompare/ImageQualityCompare.csproj -c Release -o $out
           if ($LASTEXITCODE -ne 0) { throw 'Utility build failed.' }
-          $required = @('ScenarioForge.ImageQualityCompare.exe','compare.html','color.html','pica.min.js','pica-LICENSE.txt','README.txt','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll')
+          # Compile the independent HWND Direct2D renderer with the installed Windows SDK.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC x64 toolchain not found.' }
+          $dev = Join-Path $vs 'Common7\Tools\VsDevCmd.bat'
+          $cpp = (Resolve-Path 'tools/ImageQualityCompare/native-d2d.cpp').Path
+          $dll = Join-Path $out 'sf_d2d.dll'
+          $obj = Join-Path $env:RUNNER_TEMP 'sf_d2d.obj'
+          $lib = Join-Path $env:RUNNER_TEMP 'sf_d2d.lib'
+          $pdb = Join-Path $env:RUNNER_TEMP 'sf_d2d.pdb'
+          $bat = Join-Path $env:RUNNER_TEMP 'build-sf-d2d.cmd'
+          @"
+          @echo off
+          call "$dev" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cl.exe /nologo /LD /MT /O2 /EHsc /W4 /DUNICODE /D_UNICODE /std:c++17 /Fo:"$obj" /Fe:"$dll" "$cpp" /link /IMPLIB:"$lib" /PDB:"$pdb"
+          exit /b %errorlevel%
+          "@ | Set-Content -LiteralPath $bat -Encoding ascii
+          & cmd.exe /d /c $bat
+          if ($LASTEXITCODE -ne 0) { throw 'Native Direct2D build failed.' }
+          $required = @('ScenarioForge.ImageQualityCompare.exe','compare.html','color.html','sf_d2d.dll','pica.min.js','pica-LICENSE.txt','README.txt','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll')
           foreach ($name in $required) { if (-not (Test-Path (Join-Path $out $name) -PathType Leaf)) { throw "Missing $name" } }
           Get-ChildItem $out -Filter '*.pdb' -Recurse | Remove-Item -Force
           $exe = Join-Path $out 'ScenarioForge.ImageQualityCompare.exe'
@@ -60,7 +80,15 @@ jobs:
           if (Test-Path $env:SF_QUALITY_SMOKE_LOG) { Get-Content -LiteralPath $env:SF_QUALITY_SMOKE_LOG }
           if (-not $finished) { throw 'Utility smoke test timed out.' }
           if ($process.ExitCode -ne 0) { throw "Utility smoke test failed: $($process.ExitCode)" }
-          Write-Host 'PASS: V3 color diagnostic smoke test.'
+          Write-Host 'PASS: V4 native display desktop positive controls.'
+          Remove-Item -LiteralPath $env:SF_QUALITY_SMOKE_LOG -ErrorAction SilentlyContinue
+          $process = Start-Process -FilePath $exe -ArgumentList '--color','--smoke-test' -PassThru
+          $finished = $process.WaitForExit(180000)
+          if (-not $finished) { $process.Kill() }
+          if (Test-Path $env:SF_QUALITY_SMOKE_LOG) { Get-Content -LiteralPath $env:SF_QUALITY_SMOKE_LOG }
+          if (-not $finished) { throw 'V3 regression smoke test timed out.' }
+          if ($process.ExitCode -ne 0) { throw "V3 regression smoke test failed: $($process.ExitCode)" }
+          Write-Host 'PASS: V3 color diagnostic regression smoke test.'
           Remove-Item -LiteralPath $env:SF_QUALITY_SMOKE_LOG -ErrorAction SilentlyContinue
           $process = Start-Process -FilePath $exe -ArgumentList '--resampling','--smoke-test' -PassThru
           $finished = $process.WaitForExit(180000)
