@@ -86,19 +86,20 @@ jobs:
               if (!(Test-Path (Join-Path $feed "$id.0.1.0-preview.5.nupkg"))) { throw 'Expected versioned package missing.' }
             }
             $escapedFeed = [System.Security.SecurityElement]::Escape($feed)
-            @"
-            <configuration>
-              <packageSources>
-                <clear />
-                <add key="forge" value="$escapedFeed" />
-                <add key="nuget" value="https://api.nuget.org/v3/index.json" />
-              </packageSources>
-              <packageSourceMapping>
-                <packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource>
-                <packageSource key="nuget"><package pattern="*" /></packageSource>
-              </packageSourceMapping>
-            </configuration>
-            "@ | Set-Content -LiteralPath $config -Encoding utf8
+            $nugetConfig = @(
+              '<configuration>'
+              '  <packageSources>'
+              '    <clear />'
+              ('    <add key="forge" value="{0}" />' -f $escapedFeed)
+              '    <add key="nuget" value="https://api.nuget.org/v3/index.json" />'
+              '  </packageSources>'
+              '  <packageSourceMapping>'
+              '    <packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource>'
+              '    <packageSource key="nuget"><package pattern="*" /></packageSource>'
+              '  </packageSourceMapping>'
+              '</configuration>'
+            )
+            $nugetConfig | Set-Content -LiteralPath $config -Encoding utf8
             Invoke-PrivateDotnet -Label 'Native storage and architecture checks' -Arguments @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
             $project = 'scenario/src/ScenarioForge.Avalonia/ScenarioForge.Avalonia.csproj'
             Invoke-PrivateDotnet -Label 'Native Windows package restore' -Arguments @('restore',$project,'-r','win-x64','-p:SelfContained=true','-p:ScenarioForgeTestBuild=true','--configfile',$config)
