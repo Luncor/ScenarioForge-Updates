@@ -1,0 +1,62 @@
+name: Avalonia isolated quality checks
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/avalonia-quality.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: avalonia-quality
+  cancel-in-progress: false
+jobs:
+  checks:
+    if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      EXPECTED_SHA: '1a7fef7dc71f1f03af0baeabaf2f762f2f6c8072'
+    steps:
+      - name: Verify approved isolated revision
+        shell: pwsh
+        env:
+          SOURCE_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EXPECTED_SHA -notmatch '^[0-9a-f]{40}$' -or [string]::IsNullOrWhiteSpace($env:SOURCE_TOKEN)) { throw 'Missing or invalid source configuration.' }
+          try {
+            $headers = @{ Authorization = "Bearer $env:SOURCE_TOKEN"; Accept = 'application/vnd.github+json' }
+            $branch = Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/avalonia-migration' -Headers $headers
+            if ($branch.commit.sha -ne $env:EXPECTED_SHA) { throw 'Revision mismatch.' }
+          } catch { throw 'Approved isolated revision could not be verified.' }
+          Write-Host 'Approved isolated revision verified.'
+      - name: Checkout approved private source
+        uses: actions/checkout@v5
+        with:
+          repository: Luncor/ScenarioForge
+          ref: ${{ env.EXPECTED_SHA }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run native storage and architecture checks (aggregate result only)
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_SHA) { throw 'Source SHA mismatch.' }
+          $log = Join-Path $env:RUNNER_TEMP 'private-native-quality.log'
+          try {
+            dotnet run --project tests/ScenarioForge.NativeStorageChecks -c Release *> $log
+            if ($LASTEXITCODE -ne 0) { throw 'Native quality checks failed; inspect via private CI.' }
+            Write-Host 'PASS: native storage and Core architecture checks.'
+          } finally {
+            Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+          }
+      - name: Remove private source from runner
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'source') -Recurse -Force -ErrorAction SilentlyContinue
