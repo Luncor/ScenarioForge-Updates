@@ -1,0 +1,116 @@
+name: Avalonia Windows integration validation
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/avalonia-windows.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: avalonia-windows-integration
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      SCENARIO_SHA: '1a7fef7dc71f1f03af0baeabaf2f762f2f6c8072'
+      FORGE_SHA: 'fc71691efbad2130dfbfc7f616b2107df9f5eba2'
+    steps:
+      - name: Verify access to both approved private revisions
+        shell: pwsh
+        env:
+          SCENARIO_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+          FORGE_TOKEN: ${{ secrets.FORGE_SOURCE_READ_TOKEN || secrets.SOURCE_READ_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Verify-Revision([string]$Repo,[string]$Branch,[string]$Sha,[string]$Token) {
+            try {
+              if (!$Token -or $Sha -notmatch '^[a-f0-9]{40}$') { throw 'Invalid configuration.' }
+              $headers = @{ Authorization = "Bearer $Token"; Accept = 'application/vnd.github+json' }
+              $revision = Invoke-RestMethod -Uri "https://api.github.com/repos/Luncor/$Repo/branches/$Branch" -Headers $headers
+              if ($revision.commit.sha -ne $Sha) { throw 'Revision mismatch.' }
+            } catch { throw "Approved $Repo revision could not be verified. Check repository read permissions and pinned SHA." }
+            Write-Host "PASS: $Repo source revision."
+          }
+          Verify-Revision 'ScenarioForge' 'avalonia-migration' $env:SCENARIO_SHA $env:SCENARIO_TOKEN
+          Verify-Revision 'ForgeRichEditor' 'development' $env:FORGE_SHA $env:FORGE_TOKEN
+      - name: Checkout approved private Scenario Forge source
+        uses: actions/checkout@v5
+        with:
+          repository: Luncor/ScenarioForge
+          ref: ${{ env.SCENARIO_SHA }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          path: scenario
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Checkout approved private Forge editor source
+        uses: actions/checkout@v5
+        with:
+          repository: Luncor/ForgeRichEditor
+          ref: ${{ env.FORGE_SHA }}
+          token: ${{ secrets.FORGE_SOURCE_READ_TOKEN || secrets.SOURCE_READ_TOKEN }}
+          path: forge
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build private editor packages and validate native Windows consumer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git -C scenario rev-parse HEAD).Trim() -ne $env:SCENARIO_SHA -or (git -C forge rev-parse HEAD).Trim() -ne $env:FORGE_SHA) { throw 'Source SHA mismatch.' }
+          $log = Join-Path $env:RUNNER_TEMP 'avalonia-private.log'
+          $feed = Join-Path $env:RUNNER_TEMP 'forge-private-feed'
+          $env:NUGET_PACKAGES = Join-Path $env:RUNNER_TEMP 'scenario-private-nuget'
+          $config = Join-Path $env:RUNNER_TEMP 'scenario-private-nuget.config'
+          $output = Join-Path $env:RUNNER_TEMP 'scenario-private-preview'
+          function Invoke-PrivateDotnet {
+            param([string]$Label, [string[]]$Arguments)
+            dotnet @Arguments *> $log
+            if ($LASTEXITCODE -ne 0) { throw "$Label failed. Run private diagnostic validation for details." }
+            Write-Host "PASS: $Label"
+          }
+          try {
+            Invoke-PrivateDotnet -Label 'Editor ordered-list regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~ListNumberingTests')
+            foreach ($project in @('forge/src/ForgeRichEditor.Core/ForgeRichEditor.Core.csproj','forge/upstream/src/AvaloniaRichEditor/AvaloniaRichEditor.csproj','forge/src/ForgeRichEditor.Avalonia/ForgeRichEditor.Avalonia.csproj')) {
+              Invoke-PrivateDotnet -Label 'Editor package build' -Arguments @('pack',$project,'-c','Release','-o',$feed,'-p:ForgeIntegrationPack=true')
+            }
+            foreach ($id in @('ForgeRichEditor.Core','ForgeRichEditor.Engine','ForgeRichEditor.Avalonia')) {
+              if (!(Test-Path (Join-Path $feed "$id.0.1.0-preview.5.nupkg"))) { throw 'Expected versioned package missing.' }
+            }
+            $escapedFeed = [System.Security.SecurityElement]::Escape($feed)
+            @"
+            <configuration>
+              <packageSources>
+                <clear />
+                <add key="forge" value="$escapedFeed" />
+                <add key="nuget" value="https://api.nuget.org/v3/index.json" />
+              </packageSources>
+              <packageSourceMapping>
+                <packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource>
+                <packageSource key="nuget"><package pattern="*" /></packageSource>
+              </packageSourceMapping>
+            </configuration>
+            "@ | Set-Content -LiteralPath $config -Encoding utf8
+            Invoke-PrivateDotnet -Label 'Native storage and architecture checks' -Arguments @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            $project = 'scenario/src/ScenarioForge.Avalonia/ScenarioForge.Avalonia.csproj'
+            Invoke-PrivateDotnet -Label 'Native Windows package restore' -Arguments @('restore',$project,'-r','win-x64','-p:SelfContained=true','-p:ScenarioForgeTestBuild=true','--configfile',$config)
+            Invoke-PrivateDotnet -Label 'Native Windows x64 publish check' -Arguments @('publish',$project,'--no-restore','-c','Release','-r','win-x64','--self-contained','true','-p:ScenarioForgeTestBuild=true','-o',$output)
+            $deps = Get-Content (Join-Path $output 'ScenarioForge.Avalonia.Test.deps.json') -Raw | ConvertFrom-Json
+            foreach ($id in @('ForgeRichEditor.Core','ForgeRichEditor.Engine','ForgeRichEditor.Avalonia')) {
+              if ($null -eq $deps.libraries.PSObject.Properties["$id/0.1.0-preview.5"]) { throw 'Expected packaged editor dependency missing.' }
+            }
+            if ($deps.libraries.PSObject.Properties.Name -match 'WebView2' -or (Test-Path (Join-Path $output 'EditorWeb'))) { throw 'Web editor detected.' }
+            if (!(Test-Path (Join-Path $output 'ScenarioForge.Avalonia.Test.exe'))) { throw 'Native test executable missing.' }
+            Write-Host 'PASS: native-only dependency and executable checks.'
+          } finally {
+            Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $feed,$output,$env:NUGET_PACKAGES -Recurse -Force -ErrorAction SilentlyContinue
+          }
+      - name: Clean up private source
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge') -Recurse -Force -ErrorAction SilentlyContinue
