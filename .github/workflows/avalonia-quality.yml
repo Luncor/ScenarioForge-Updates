@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     env:
-      EXPECTED_SHA: 'b179deab0925d7e14c7dc456b1585256ab7cb990'
+      EXPECTED_SHA: '805ce03d1b2fc35da7bb07970635d0685a36a0a8'
     steps:
       - name: Verify approved isolated revision
         shell: pwsh
