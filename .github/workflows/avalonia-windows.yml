@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: '49e8746e6e3bd617f8bd9331061ac9026d92d94f'
+      SCENARIO_SHA: '0e10c6c03172625dd1e239012c2fe5e01f710c0f'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
     steps:
       - name: Verify access to both approved private revisions
@@ -150,7 +150,7 @@ jobs:
             try {
               $sessionTests = 'scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
               Invoke-PrivateDotnet -Label 'Native editor session test restore' -Arguments @('restore',$sessionTests,'-p:ScenarioForgeTestBuild=true','--configfile',$config)
-              Invoke-PrivateDotnet -Label 'Native session, Lore relation, profile and archive restoration checks' -Arguments @('test',$sessionTests,'--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true')
+              Invoke-PrivateDotnet -Label 'Native session, Lore archive and image inspection checks' -Arguments @('test',$sessionTests,'--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true')
             } catch {
               $validationFailures.Add('Native editor session integration checks')
               Write-Host 'FAIL: native editor session checks (private diagnostic details).'
