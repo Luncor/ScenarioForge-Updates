@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: '8b0704a49184979e7a2fbb274f2e0f63031d6133'
+      SCENARIO_SHA: 'c90beaec5575b0468330fb0483850eb09b16143b'
       FORGE_SHA: 'fa1ee7c1f4418de442a4035cd0abba5978fc0c01'
     steps:
       - name: Verify access to both approved private revisions
@@ -74,7 +74,15 @@ jobs:
           function Invoke-PrivateDotnet {
             param([string]$Label, [string[]]$Arguments)
             dotnet @Arguments *> $log
-            if ($LASTEXITCODE -ne 0) { throw "$Label failed. Run private diagnostic validation for details." }
+            if ($LASTEXITCODE -ne 0) {
+              # Publish only standard diagnostic identifiers, never private paths,
+              # symbols, source snippets, exception messages or raw log text.
+              $codes = @(Get-Content -LiteralPath $log | ForEach-Object {
+                if ($_ -match '\berror\s+((?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5})\s*:') { $Matches[1] }
+              } | Group-Object | Sort-Object Name)
+              foreach ($code in $codes) { Write-Host ("Compiler/build diagnostic: " + $code.Name + " (" + $code.Count + " occurrences)") }
+              throw "$Label failed. Run private diagnostic validation for details."
+            }
             Write-Host "PASS: $Label"
           }
           $validationFailures = [System.Collections.Generic.List[string]]::new()
