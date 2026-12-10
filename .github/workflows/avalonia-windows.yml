@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: '5291e5b03975e0a16921e65988fd1855e07fa2fd'
+      SCENARIO_SHA: '7d6e808044fbd1613afa92eceaca7d2820ec25b0'
       FORGE_SHA: '3fa0957943de9ce2049f49164400c11059b811ee'
     steps:
       - name: Verify access to both approved private revisions
