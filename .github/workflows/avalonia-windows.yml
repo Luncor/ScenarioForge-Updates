@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     env:
       SCENARIO_SHA: '5df016a2ab64f6f0b757ff9945a8783a56aff96a'
-      FORGE_SHA: '210ed8b2fe1348f1274d14f6a9e0c3eac8d846a2'
+      FORGE_SHA: 'c825447432bd473fcb4b3394584b7cd0d02749b0'
     steps:
       - name: Verify access to both approved private revisions
         shell: pwsh
