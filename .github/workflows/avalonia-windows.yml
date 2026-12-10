@@ -14,8 +14,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: 'aaa5f7cc0c45651c725561272a37d7634d4e6821'
-      FORGE_SHA: 'fb3cfe696af79ac8985446f0c934296157275933'
+      SCENARIO_SHA: '5df016a2ab64f6f0b757ff9945a8783a56aff96a'
+      FORGE_SHA: 'cadef0e3b9ecdd07cebf15b0d7b498657f531088'
     steps:
       - name: Verify access to both approved private revisions
         shell: pwsh
@@ -104,7 +104,7 @@ jobs:
               Write-Host 'FAIL: native storage and architecture checks (private diagnostic details).'
             }
             try {
-              Invoke-PrivateDotnet -Label 'Editor ordered-list, proofing, analysis, cursor, toolbar, link and dictation regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~ListNumberingTests|FullyQualifiedName~ProofingTests|FullyQualifiedName~BrushThreadAffinityTests|FullyQualifiedName~AnalysisEditTests|FullyQualifiedName~HostCursorTests|FullyQualifiedName~HyperlinkApiTests|FullyQualifiedName~ToolbarClickInteractionTests|FullyQualifiedName~RichEditorToolbarTests')
+              Invoke-PrivateDotnet -Label 'Editor ordered-list, proofing, analysis, cursor, toolbar, link and dictation regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~ListNumberingTests|FullyQualifiedName~ProofingTests|FullyQualifiedName~BrushThreadAffinityTests|FullyQualifiedName~AnalysisEditTests|FullyQualifiedName~HostCursorTests|FullyQualifiedName~HyperlinkApiTests|FullyQualifiedName~ToolbarClickInteractionTests|FullyQualifiedName~RichEditorToolbarTests|FullyQualifiedName~ContextMenuConvergenceTests')
             } catch {
               $validationFailures.Add('Editor regression tests')
               Write-Host 'FAIL: editor regression tests (private diagnostic details).'
