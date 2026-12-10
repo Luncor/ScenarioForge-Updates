@@ -14,8 +14,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: '87771d71707ae7732b3524a589aec3bf1d704700'
-      FORGE_SHA: '04bb84939e57b3cc749ef1e0c005403825210481'
+      SCENARIO_SHA: 'f8a443ed7d246c355666abcd50f78bd3cbe93edb'
+      FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
     steps:
       - name: Verify access to both approved private revisions
         shell: pwsh
@@ -104,7 +104,7 @@ jobs:
               Write-Host 'FAIL: native storage and architecture checks (private diagnostic details).'
             }
             try {
-              Invoke-PrivateDotnet -Label 'Editor ordered-list, proofing, analysis, cursor, toolbar, link and dictation regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~ListNumberingTests|FullyQualifiedName~PasteSpliceRuleTests|FullyQualifiedName~ProofingTests|FullyQualifiedName~BrushThreadAffinityTests|FullyQualifiedName~AnalysisEditTests|FullyQualifiedName~HostCursorTests|FullyQualifiedName~HyperlinkApiTests|FullyQualifiedName~ToolbarClickInteractionTests|FullyQualifiedName~RichEditorToolbarTests|FullyQualifiedName~ContextMenuConvergenceTests|FullyQualifiedName~ContextMenuInteractionTests|FullyQualifiedName~FlowPackageTests|FullyQualifiedName~NamedParagraphPresentationTests|FullyQualifiedName~InlineImageAlignmentTests')
+              Invoke-PrivateDotnet -Label 'Editor ordered-list, proofing, analysis, cursor, toolbar, link and dictation regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~LocalizationTests|FullyQualifiedName~ListNumberingTests|FullyQualifiedName~PasteSpliceRuleTests|FullyQualifiedName~ProofingTests|FullyQualifiedName~BrushThreadAffinityTests|FullyQualifiedName~AnalysisEditTests|FullyQualifiedName~HostCursorTests|FullyQualifiedName~HyperlinkApiTests|FullyQualifiedName~ToolbarClickInteractionTests|FullyQualifiedName~RichEditorToolbarTests|FullyQualifiedName~ContextMenuConvergenceTests|FullyQualifiedName~ContextMenuInteractionTests|FullyQualifiedName~FlowPackageTests|FullyQualifiedName~NamedParagraphPresentationTests|FullyQualifiedName~InlineImageAlignmentTests')
             } catch {
               $validationFailures.Add('Editor regression tests')
               Write-Host 'FAIL: editor regression tests (private diagnostic details).'
