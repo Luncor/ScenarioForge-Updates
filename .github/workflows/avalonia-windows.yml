@@ -14,8 +14,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: '47e771f07f580217bf0b7124492f6a26dca57918'
-      FORGE_SHA: '5a8a7464d2a3800c28e122bb7394bcb9d934219f'
+      SCENARIO_SHA: '7802fd326d7279081110b0f29a4f9bffa19061ec'
+      FORGE_SHA: 'bc7e29fd7512d2ec940324625dd702c16d3e35dd'
     steps:
       - name: Verify access to both approved private revisions
         shell: pwsh
@@ -61,6 +61,15 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - name: Prepare Rust toolchain for the local speech helper
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default stable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build private editor packages and validate native Windows consumer
         shell: pwsh
         run: |
@@ -95,7 +104,7 @@ jobs:
               Write-Host 'FAIL: native storage and architecture checks (private diagnostic details).'
             }
             try {
-              Invoke-PrivateDotnet -Label 'Editor ordered-list, proofing, analysis edits, cursor and shared drawing regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~ListNumberingTests|FullyQualifiedName~ProofingTests|FullyQualifiedName~BrushThreadAffinityTests|FullyQualifiedName~AnalysisEditTests|FullyQualifiedName~HostCursorTests')
+              Invoke-PrivateDotnet -Label 'Editor ordered-list, proofing, analysis, cursor, toolbar, link and dictation regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~ListNumberingTests|FullyQualifiedName~ProofingTests|FullyQualifiedName~BrushThreadAffinityTests|FullyQualifiedName~AnalysisEditTests|FullyQualifiedName~HostCursorTests|FullyQualifiedName~HyperlinkApiTests|FullyQualifiedName~ToolbarClickInteractionTests|FullyQualifiedName~RichEditorToolbarTests')
             } catch {
               $validationFailures.Add('Editor regression tests')
               Write-Host 'FAIL: editor regression tests (private diagnostic details).'
