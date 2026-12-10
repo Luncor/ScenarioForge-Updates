@@ -14,8 +14,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: 'a14cf75eba776c3653cd41892ee6ae8af4b5dbb2'
-      FORGE_SHA: '03d640fc0c1ee28630e889c48e78b706125d0d9a'
+      SCENARIO_SHA: 'a5403ce8c1a145ea9e3f43eb87352ded48b467f7'
+      FORGE_SHA: 'e22e278700767ab6724c0fae64a568afcb0e18b5'
     steps:
       - name: Verify access to both approved private revisions
         shell: pwsh
@@ -77,8 +77,21 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "$Label failed. Run private diagnostic validation for details." }
             Write-Host "PASS: $Label"
           }
+          $validationFailures = [System.Collections.Generic.List[string]]::new()
           try {
-            Invoke-PrivateDotnet -Label 'Editor ordered-list regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~ListNumberingTests')
+            # Independent checks share one batch; a test failure need not hide the other source's errors.
+            try {
+              Invoke-PrivateDotnet -Label 'Native storage and architecture checks' -Arguments @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            } catch {
+              $validationFailures.Add('Native storage and architecture checks')
+              Write-Host 'FAIL: native storage and architecture checks (private diagnostic details).'
+            }
+            try {
+              Invoke-PrivateDotnet -Label 'Editor ordered-list, proofing and shared drawing regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~ListNumberingTests|FullyQualifiedName~ProofingTests|FullyQualifiedName~BrushThreadAffinityTests')
+            } catch {
+              $validationFailures.Add('Editor regression tests')
+              Write-Host 'FAIL: editor regression tests (private diagnostic details).'
+            }
             foreach ($project in @('forge/src/ForgeRichEditor.Core/ForgeRichEditor.Core.csproj','forge/upstream/src/AvaloniaRichEditor/AvaloniaRichEditor.csproj','forge/src/ForgeRichEditor.Avalonia/ForgeRichEditor.Avalonia.csproj')) {
               Invoke-PrivateDotnet -Label 'Editor package build' -Arguments @('pack',$project,'-c','Release','-o',$feed,'-p:ForgeIntegrationPack=true')
             }
@@ -100,7 +113,6 @@ jobs:
               '</configuration>'
             )
             $nugetConfig | Set-Content -LiteralPath $config -Encoding utf8
-            Invoke-PrivateDotnet -Label 'Native storage and architecture checks' -Arguments @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
             $project = 'scenario/src/ScenarioForge.Avalonia/ScenarioForge.Avalonia.csproj'
             Invoke-PrivateDotnet -Label 'Native Windows package restore' -Arguments @('restore',$project,'-r','win-x64','-p:SelfContained=true','-p:ScenarioForgeTestBuild=true','--configfile',$config)
             Invoke-PrivateDotnet -Label 'Native Windows x64 publish check' -Arguments @('publish',$project,'--no-restore','-c','Release','-r','win-x64','--self-contained','true','-p:ScenarioForgeTestBuild=true','-o',$output)
@@ -111,6 +123,7 @@ jobs:
             if ($deps.libraries.PSObject.Properties.Name -match 'WebView2' -or (Test-Path (Join-Path $output 'EditorWeb'))) { throw 'Web editor detected.' }
             if (!(Test-Path (Join-Path $output 'ScenarioForge.Avalonia.Test.exe'))) { throw 'Native test executable missing.' }
             Write-Host 'PASS: native-only dependency and executable checks.'
+            if ($validationFailures.Count -gt 0) { throw ('Independent validation failed: ' + ($validationFailures -join '; ') + '. Use private diagnostics.') }
           } finally {
             Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $feed,$output,$env:NUGET_PACKAGES -Recurse -Force -ErrorAction SilentlyContinue
