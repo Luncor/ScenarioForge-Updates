@@ -14,8 +14,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: '1a56bf842133f5ae5408898eb0ecb6b3c83c2f3a'
-      FORGE_SHA: 'e830dfc1e127082829a189c40e7b387d8e0cad4a'
+      SCENARIO_SHA: 'e3b406092713fc3ab1e1bc35acbc2804ef3fa8a6'
+      FORGE_SHA: '6c0d7679970dc72985deb0aeaefeb833e7223611'
     steps:
       - name: Verify access to both approved private revisions
         shell: pwsh
@@ -87,7 +87,7 @@ jobs:
               # Publish only standard diagnostic identifiers, never private paths,
               # symbols, source snippets, exception messages or raw log text.
               $codes = @(Get-Content -LiteralPath $log | ForEach-Object {
-                if ($_ -match '\berror\s+((?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5})\s*:') { $Matches[1] }
+                if ($_ -match '\berror\s+((?:(?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5}|SFVOICE00[1-6]))\s*:') { $Matches[1] }
               } | Group-Object | Sort-Object Name)
               foreach ($code in $codes) { Write-Host ("Compiler/build diagnostic: " + $code.Name + " (" + $code.Count + " occurrences)") }
               throw "$Label failed. Run private diagnostic validation for details."
@@ -132,6 +132,7 @@ jobs:
             $nugetConfig | Set-Content -LiteralPath $config -Encoding utf8
             $project = 'scenario/src/ScenarioForge.Avalonia/ScenarioForge.Avalonia.csproj'
             Invoke-PrivateDotnet -Label 'Native Windows package restore' -Arguments @('restore',$project,'-r','win-x64','-p:SelfContained=true','-p:ScenarioForgeTestBuild=true','--configfile',$config)
+            Invoke-PrivateDotnet -Label 'Restored narration voice preflight' -Arguments @('msbuild',$project,'-t:ResolveNativeNarrationAssets','-p:Configuration=Release','-p:RuntimeIdentifier=win-x64','-p:SelfContained=true','-p:ScenarioForgeTestBuild=true')
             Invoke-PrivateDotnet -Label 'Native Windows x64 publish check' -Arguments @('publish',$project,'--no-restore','-c','Release','-r','win-x64','--self-contained','true','-p:ScenarioForgeTestBuild=true','-o',$output)
             $deps = Get-Content (Join-Path $output 'ScenarioForge.Avalonia.Test.deps.json') -Raw | ConvertFrom-Json
             foreach ($id in @('ForgeRichEditor.Core','ForgeRichEditor.Engine','ForgeRichEditor.Avalonia')) {
