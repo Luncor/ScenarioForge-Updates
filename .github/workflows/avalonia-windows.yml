@@ -14,8 +14,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: 'c90beaec5575b0468330fb0483850eb09b16143b'
-      FORGE_SHA: 'fa1ee7c1f4418de442a4035cd0abba5978fc0c01'
+      SCENARIO_SHA: '784b0862d5b2cd3bbcfe77ac209aa4f4ea8f4620'
+      FORGE_SHA: '5a8a7464d2a3800c28e122bb7394bcb9d934219f'
     steps:
       - name: Verify access to both approved private revisions
         shell: pwsh
@@ -95,7 +95,7 @@ jobs:
               Write-Host 'FAIL: native storage and architecture checks (private diagnostic details).'
             }
             try {
-              Invoke-PrivateDotnet -Label 'Editor ordered-list, proofing, analysis edits and shared drawing regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~ListNumberingTests|FullyQualifiedName~ProofingTests|FullyQualifiedName~BrushThreadAffinityTests|FullyQualifiedName~AnalysisEditTests')
+              Invoke-PrivateDotnet -Label 'Editor ordered-list, proofing, analysis edits, cursor and shared drawing regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~ListNumberingTests|FullyQualifiedName~ProofingTests|FullyQualifiedName~BrushThreadAffinityTests|FullyQualifiedName~AnalysisEditTests|FullyQualifiedName~HostCursorTests')
             } catch {
               $validationFailures.Add('Editor regression tests')
               Write-Host 'FAIL: editor regression tests (private diagnostic details).'
