@@ -14,8 +14,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: '9224201faed9fed51221705667c52c90399b2256'
-      FORGE_SHA: '46b268432e9118e7c8371f58dd0f3609ad760662'
+      SCENARIO_SHA: 'aaa5f7cc0c45651c725561272a37d7634d4e6821'
+      FORGE_SHA: 'fb3cfe696af79ac8985446f0c934296157275933'
     steps:
       - name: Verify access to both approved private revisions
         shell: pwsh
@@ -141,6 +141,12 @@ jobs:
             if ($deps.libraries.PSObject.Properties.Name -match 'WebView2' -or (Test-Path (Join-Path $output 'EditorWeb'))) { throw 'Web editor detected.' }
             if (!(Test-Path (Join-Path $output 'ScenarioForge.Avalonia.Test.exe'))) { throw 'Native test executable missing.' }
             Write-Host 'PASS: native-only dependency and executable checks.'
+            try {
+              Invoke-PrivateDotnet -Label 'Detached editor reading snapshot checks' -Arguments @('test','forge/tests/ForgeRichEditor.IntegrationTests/ForgeRichEditor.IntegrationTests.csproj','-c','Release','--filter','FullyQualifiedName~SnapshotSafetyTests')
+            } catch {
+              $validationFailures.Add('Detached editor reading snapshot checks')
+              Write-Host 'FAIL: detached editor reading snapshot checks (private diagnostic details).'
+            }
             if ($validationFailures.Count -gt 0) { throw ('Independent validation failed: ' + ($validationFailures -join '; ') + '. Use private diagnostics.') }
           } finally {
             Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
