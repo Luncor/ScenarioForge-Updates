@@ -14,8 +14,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: 'e1d879cb6e91fe0951ec2d70f1b87ef4fd79138b'
-      FORGE_SHA: '95c5a40331ef71a05bc90b76a66fc0feff0b9a74'
+      SCENARIO_SHA: '008f3fb9339880a7067444d5f1f4650d9a87ab47'
+      FORGE_SHA: '315c2f10df018d266d066e1f56230b3f10aa36ac'
     steps:
       - name: Verify access to both approved private revisions
         shell: pwsh
@@ -104,7 +104,7 @@ jobs:
               Write-Host 'FAIL: native storage and architecture checks (private diagnostic details).'
             }
             try {
-              Invoke-PrivateDotnet -Label 'Editor ordered-list, proofing, analysis, cursor, toolbar, link and dictation regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~ListNumberingTests|FullyQualifiedName~ProofingTests|FullyQualifiedName~BrushThreadAffinityTests|FullyQualifiedName~AnalysisEditTests|FullyQualifiedName~HostCursorTests|FullyQualifiedName~HyperlinkApiTests|FullyQualifiedName~ToolbarClickInteractionTests|FullyQualifiedName~RichEditorToolbarTests|FullyQualifiedName~ContextMenuConvergenceTests|FullyQualifiedName~ContextMenuInteractionTests')
+              Invoke-PrivateDotnet -Label 'Editor ordered-list, proofing, analysis, cursor, toolbar, link and dictation regression tests' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests/AvaloniaRichEditor.Tests.csproj','-c','Release','--filter','FullyQualifiedName~ListNumberingTests|FullyQualifiedName~ProofingTests|FullyQualifiedName~BrushThreadAffinityTests|FullyQualifiedName~AnalysisEditTests|FullyQualifiedName~HostCursorTests|FullyQualifiedName~HyperlinkApiTests|FullyQualifiedName~ToolbarClickInteractionTests|FullyQualifiedName~RichEditorToolbarTests|FullyQualifiedName~ContextMenuConvergenceTests|FullyQualifiedName~ContextMenuInteractionTests|FullyQualifiedName~FlowPackageTests')
             } catch {
               $validationFailures.Add('Editor regression tests')
               Write-Host 'FAIL: editor regression tests (private diagnostic details).'
