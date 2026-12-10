@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: '6c7daac6809c82fb145db9fa90ced5f1c5ca68b3'
+      SCENARIO_SHA: '68dee2924a9c2fa98258ea853daea41c4c7b4a16'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
     steps:
       - name: Verify access to both approved private revisions
@@ -146,6 +146,14 @@ jobs:
             } catch {
               $validationFailures.Add('Detached editor reading snapshot checks')
               Write-Host 'FAIL: detached editor reading snapshot checks (private diagnostic details).'
+            }
+            try {
+              $sessionTests = 'scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
+              Invoke-PrivateDotnet -Label 'Native editor session test restore' -Arguments @('restore',$sessionTests,'-p:ScenarioForgeTestBuild=true','--configfile',$config)
+              Invoke-PrivateDotnet -Label 'Five document types, save switch reopen and failed legacy load' -Arguments @('test',$sessionTests,'--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true')
+            } catch {
+              $validationFailures.Add('Native editor session integration checks')
+              Write-Host 'FAIL: native editor session checks (private diagnostic details).'
             }
             if ($validationFailures.Count -gt 0) { throw ('Independent validation failed: ' + ($validationFailures -join '; ') + '. Use private diagnostics.') }
           } finally {
