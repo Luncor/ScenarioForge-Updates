@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # Third isolated visual acceptance package; validated source revisions unchanged.
     env:
-      SCENARIO_SHA: '82c9adc54bb075b93e51f57a3a6e2714800b84fc'
+      SCENARIO_SHA: '80aaaeb6f75e26ec3cac82699adc1b0b0560a641'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
@@ -170,8 +170,8 @@ jobs:
                     if (!(Test-Path -LiteralPath $reportPath)) { throw 'Real-render test report missing.' }
                     [xml]$verifiedReport = Get-Content -LiteralPath $reportPath -Raw
                     $verifiedCount = @($verifiedReport.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']")).Count
-                    if ($verifiedCount -ne 6) { throw 'Expected six passing real-render tests.' }
-                    Write-Host 'PASS: all six real-render tests executed.'
+                    if ($verifiedCount -ne 7) { throw 'Expected seven passing real-render tests.' }
+                    Write-Host 'PASS: all seven real-render tests executed.'
                   }
                 } catch {
                   $validationFailures.Add($group.Name)
@@ -189,7 +189,7 @@ jobs:
                         Write-Host ('Failed native test fingerprint: ' + $digest)
                         $messageNode = $test.SelectSingleNode(".//*[local-name()='ErrorInfo']/*[local-name()='Message']")
                         if ($null -ne $messageNode) {
-                          $markers = [regex]::Matches([string]$messageNode.InnerText, '\b(?:SFVG(?:0[1-9]|[123][0-9]|40)|SFRT(?:0[1-9]|[123][0-9]|4[0-7]))\b')
+                          $markers = [regex]::Matches([string]$messageNode.InnerText, '\b(?:SFVG(?:0[1-9]|[123][0-9]|4[0-4])|SFRT(?:0[1-9]|[123][0-9]|4[0-7]))\b')
                           foreach ($marker in $markers) { Write-Host ('UI check stage: ' + $marker.Value) }
                         }
                       }
