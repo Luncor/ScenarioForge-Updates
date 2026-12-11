@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: '24ed19cb3e6f66ae49f6121e548ac6b47b6d080a'
+      SCENARIO_SHA: 'e77a93e7ed8773edf512385e8a1231870b0af987'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
@@ -153,23 +153,54 @@ jobs:
               $sessionTests = 'scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
               Invoke-PrivateDotnet -Label 'Native editor session test restore' -Arguments @('restore',$sessionTests,'-p:ScenarioForgeTestBuild=true','--configfile',$config)
               $sessionResults = Join-Path $env:RUNNER_TEMP ('private-session-results-' + [Guid]::NewGuid().ToString('N'))
-              Invoke-PrivateDotnet -Label 'Native session, Lore, notes, tasks and chronicle checks' -Arguments @('test',$sessionTests,'--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','--results-directory',$sessionResults,'--logger','trx;LogFileName=session.trx')
-            } catch {
-              $validationFailures.Add('Native editor session integration checks')
-              Write-Host 'FAIL: native editor session checks (private diagnostic details).'
-              # Keep names, stack traces, assertions, project paths and TRX private.
-              # Only fixed-format SHA256 fingerprints of failed test identities leave the runner.
-              try {
-                if ($sessionResults -and (Test-Path -LiteralPath (Join-Path $sessionResults 'session.trx'))) {
-                  [xml]$report = Get-Content -LiteralPath (Join-Path $sessionResults 'session.trx') -Raw
-                  $failed = @($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Failed']"))
-                  Write-Host ('Failed native test count: ' + $failed.Count)
-                  foreach ($test in $failed) {
-                    $digest = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes([string]$test.testName)))
-                    Write-Host ('Failed native test fingerprint: ' + $digest)
+              # These three visual checks need real Skia pixels. All other tests
+              # retain their established fast headless backend. The filters are
+              # complementary, and the real-render report must contain all three.
+              $groups = @(
+                @{ Name = 'Native session, Lore, notes, tasks and chronicle checks'; Render = '0'; Filter = 'FullyQualifiedName!~GalleryImageRouteChecks&FullyQualifiedName!~RealImageThumbnailLoadsAndPointerOpensTheExactGroup'; File = 'session.trx' },
+                @{ Name = 'Real gallery rendering and pointer checks'; Render = '1'; Filter = 'FullyQualifiedName~GalleryImageRouteChecks|FullyQualifiedName~RealImageThumbnailLoadsAndPointerOpensTheExactGroup'; File = 'gallery.trx' }
+              )
+              foreach ($group in $groups) {
+                $env:SF_GALLERY_REAL_RENDER = $group.Render
+                $reportPath = Join-Path $sessionResults $group.File
+                try {
+                  Invoke-PrivateDotnet -Label $group.Name -Arguments @('test',$sessionTests,'--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','--filter',$group.Filter,'--results-directory',$sessionResults,'--logger',('trx;LogFileName=' + $group.File))
+                  if ($group.Render -eq '1') {
+                    if (!(Test-Path -LiteralPath $reportPath)) { throw 'Real-render test report missing.' }
+                    [xml]$verifiedReport = Get-Content -LiteralPath $reportPath -Raw
+                    $verifiedCount = @($verifiedReport.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']")).Count
+                    if ($verifiedCount -ne 3) { throw 'Expected three passing real-render tests.' }
+                    Write-Host 'PASS: all three real-render tests executed.'
                   }
-                } else { Write-Host 'Native test result unavailable.' }
-              } catch { Write-Host 'Native test fingerprint unavailable.' }
+                } catch {
+                  $validationFailures.Add($group.Name)
+                  Write-Host 'FAIL: native test group (private diagnostic details).'
+                  # No private test names, assertion messages, paths, stack traces
+                  # or TRX leave the runner. Emit only identity hashes and the
+                  # explicitly allowlisted fixed numeric gallery stage markers.
+                  try {
+                    if (Test-Path -LiteralPath $reportPath) {
+                      [xml]$report = Get-Content -LiteralPath $reportPath -Raw
+                      $failed = @($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Failed']"))
+                      Write-Host ('Failed native test count: ' + $failed.Count)
+                      foreach ($test in $failed) {
+                        $digest = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes([string]$test.testName)))
+                        Write-Host ('Failed native test fingerprint: ' + $digest)
+                        $messageNode = $test.SelectSingleNode(".//*[local-name()='ErrorInfo']/*[local-name()='Message']")
+                        if ($null -ne $messageNode) {
+                          $markers = [regex]::Matches([string]$messageNode.InnerText, '\bSFVG(?:0[1-9]|1[0-5])\b')
+                          foreach ($marker in $markers) { Write-Host ('Gallery check stage: ' + $marker.Value) }
+                        }
+                      }
+                    } else { Write-Host 'Native test result unavailable.' }
+                  } catch { Write-Host 'Native test fingerprint unavailable.' }
+                } finally {
+                  Remove-Item Env:SF_GALLERY_REAL_RENDER -ErrorAction SilentlyContinue
+                }
+              }
+            } catch {
+              $validationFailures.Add('Native editor session integration setup')
+              Write-Host 'FAIL: native session test setup (private diagnostic details).'
             } finally {
               if ($sessionResults) { Remove-Item -LiteralPath $sessionResults -Recurse -Force -ErrorAction SilentlyContinue }
             }
