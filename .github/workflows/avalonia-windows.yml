@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: '8c3aa7bf2dcfd95f608eb06d3457035cb5b5e661'
+      SCENARIO_SHA: '64e28be5287ddc483f33a177788788e6909079ba'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
@@ -155,10 +155,10 @@ jobs:
               $sessionResults = Join-Path $env:RUNNER_TEMP ('private-session-results-' + [Guid]::NewGuid().ToString('N'))
               # These three visual checks need real Skia pixels. All other tests
               # retain their established fast headless backend. The filters are
-              # complementary, and the real-render report must contain all five.
+              # complementary, and the real-render report must contain all six.
               $groups = @(
-                @{ Name = 'Native session, Lore, notes, tasks and chronicle checks'; Render = '0'; Filter = 'FullyQualifiedName!~GalleryImageRouteChecks&FullyQualifiedName!~RealImageThumbnailLoadsAndPointerOpensTheExactGroup&FullyQualifiedName!~GalleryArrangesSixActualCardsAtDesktopViewport&FullyQualifiedName!~RealStatisticsFirstAndReturnNavigation'; File = 'session.trx' },
-                @{ Name = 'Real gallery, pointer and statistics navigation rendering checks'; Render = '1'; Filter = 'FullyQualifiedName~GalleryImageRouteChecks|FullyQualifiedName~RealImageThumbnailLoadsAndPointerOpensTheExactGroup|FullyQualifiedName~GalleryArrangesSixActualCardsAtDesktopViewport|FullyQualifiedName~RealStatisticsFirstAndReturnNavigation'; File = 'gallery.trx' }
+                @{ Name = 'Native session, Lore, notes, tasks and chronicle checks'; Render = '0'; Filter = 'FullyQualifiedName!~GalleryImageRouteChecks&FullyQualifiedName!~RealImageThumbnailLoadsAndPointerOpensTheExactGroup&FullyQualifiedName!~GalleryArrangesSixActualCardsAtDesktopViewport&FullyQualifiedName!~RealStatisticsFirstAndReturnNavigation&FullyQualifiedName!~RealNavigationOverlayAllCommandsReceivePointerClicks'; File = 'session.trx' },
+                @{ Name = 'Real gallery, pointer and statistics navigation rendering checks'; Render = '1'; Filter = 'FullyQualifiedName~GalleryImageRouteChecks|FullyQualifiedName~RealImageThumbnailLoadsAndPointerOpensTheExactGroup|FullyQualifiedName~GalleryArrangesSixActualCardsAtDesktopViewport|FullyQualifiedName~RealStatisticsFirstAndReturnNavigation|FullyQualifiedName~RealNavigationOverlayAllCommandsReceivePointerClicks'; File = 'gallery.trx' }
               )
               foreach ($group in $groups) {
                 $env:SF_GALLERY_REAL_RENDER = $group.Render
@@ -169,8 +169,8 @@ jobs:
                     if (!(Test-Path -LiteralPath $reportPath)) { throw 'Real-render test report missing.' }
                     [xml]$verifiedReport = Get-Content -LiteralPath $reportPath -Raw
                     $verifiedCount = @($verifiedReport.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']")).Count
-                    if ($verifiedCount -ne 5) { throw 'Expected five passing real-render tests.' }
-                    Write-Host 'PASS: all five real-render tests executed.'
+                    if ($verifiedCount -ne 6) { throw 'Expected six passing real-render tests.' }
+                    Write-Host 'PASS: all six real-render tests executed.'
                   }
                 } catch {
                   $validationFailures.Add($group.Name)
