@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # Third isolated visual acceptance package; validated source revisions unchanged.
     env:
-      SCENARIO_SHA: '64e28be5287ddc483f33a177788788e6909079ba'
+      SCENARIO_SHA: '5458f387ef5d47afc664e3feb54188491cfe86aa'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
