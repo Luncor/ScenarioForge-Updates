@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: '4629499a63909c8cfbbd3bd769424aa048b3315d'
+      SCENARIO_SHA: '628902bc64b436ead79a3ed6f08f56889e4d5f12'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
@@ -155,10 +155,10 @@ jobs:
               $sessionResults = Join-Path $env:RUNNER_TEMP ('private-session-results-' + [Guid]::NewGuid().ToString('N'))
               # These three visual checks need real Skia pixels. All other tests
               # retain their established fast headless backend. The filters are
-              # complementary, and the real-render report must contain all three.
+              # complementary, and the real-render report must contain all four.
               $groups = @(
-                @{ Name = 'Native session, Lore, notes, tasks and chronicle checks'; Render = '0'; Filter = 'FullyQualifiedName!~GalleryImageRouteChecks&FullyQualifiedName!~RealImageThumbnailLoadsAndPointerOpensTheExactGroup'; File = 'session.trx' },
-                @{ Name = 'Real gallery rendering and pointer checks'; Render = '1'; Filter = 'FullyQualifiedName~GalleryImageRouteChecks|FullyQualifiedName~RealImageThumbnailLoadsAndPointerOpensTheExactGroup'; File = 'gallery.trx' }
+                @{ Name = 'Native session, Lore, notes, tasks and chronicle checks'; Render = '0'; Filter = 'FullyQualifiedName!~GalleryImageRouteChecks&FullyQualifiedName!~RealImageThumbnailLoadsAndPointerOpensTheExactGroup&FullyQualifiedName!~GalleryArrangesSixActualCardsAtDesktopViewport'; File = 'session.trx' },
+                @{ Name = 'Real gallery rendering and pointer checks'; Render = '1'; Filter = 'FullyQualifiedName~GalleryImageRouteChecks|FullyQualifiedName~RealImageThumbnailLoadsAndPointerOpensTheExactGroup|FullyQualifiedName~GalleryArrangesSixActualCardsAtDesktopViewport'; File = 'gallery.trx' }
               )
               foreach ($group in $groups) {
                 $env:SF_GALLERY_REAL_RENDER = $group.Render
@@ -169,8 +169,8 @@ jobs:
                     if (!(Test-Path -LiteralPath $reportPath)) { throw 'Real-render test report missing.' }
                     [xml]$verifiedReport = Get-Content -LiteralPath $reportPath -Raw
                     $verifiedCount = @($verifiedReport.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']")).Count
-                    if ($verifiedCount -ne 3) { throw 'Expected three passing real-render tests.' }
-                    Write-Host 'PASS: all three real-render tests executed.'
+                    if ($verifiedCount -ne 4) { throw 'Expected four passing real-render tests.' }
+                    Write-Host 'PASS: all four real-render tests executed.'
                   }
                 } catch {
                   $validationFailures.Add($group.Name)
@@ -188,7 +188,7 @@ jobs:
                         Write-Host ('Failed native test fingerprint: ' + $digest)
                         $messageNode = $test.SelectSingleNode(".//*[local-name()='ErrorInfo']/*[local-name()='Message']")
                         if ($null -ne $messageNode) {
-                          $markers = [regex]::Matches([string]$messageNode.InnerText, '\b(?:SFVG(?:0[1-9]|1[0-9]|2[0-8])|SFRT(?:0[1-9]|[123][0-9]|4[0-2]))\b')
+                          $markers = [regex]::Matches([string]$messageNode.InnerText, '\b(?:SFVG(?:0[1-9]|[123][0-9]|40)|SFRT(?:0[1-9]|[123][0-9]|4[0-2]))\b')
                           foreach ($marker in $markers) { Write-Host ('UI check stage: ' + $marker.Value) }
                         }
                       }
