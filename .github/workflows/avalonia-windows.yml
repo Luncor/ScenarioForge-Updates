@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: 'df432627b4c46582a739cc71b77a054bbce9bcbf'
+      SCENARIO_SHA: '3929f5a99845c67b8fec51f9527dfc62bb7ff4ec'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
@@ -189,7 +189,7 @@ jobs:
                         $messageNode = $test.SelectSingleNode(".//*[local-name()='ErrorInfo']/*[local-name()='Message']")
                         if ($null -ne $messageNode) {
                           $markers = [regex]::Matches([string]$messageNode.InnerText, '\bSFVG(?:0[1-9]|1[0-9]|20)\b')
-                          foreach ($marker in $markers) { Write-Host ('Gallery check stage: ' + $marker.Value) }
+                          foreach ($marker in $markers) { Write-Host ('UI check stage: ' + $marker.Value) }
                         }
                       }
                     } else { Write-Host 'Native test result unavailable.' }
