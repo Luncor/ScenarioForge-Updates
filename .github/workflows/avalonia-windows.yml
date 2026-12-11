@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: 'a5beab62a58dc79463f82f40b04dfbe08aa25ed1'
+      SCENARIO_SHA: '932af71800fd94304a37f097a3ea78b7834b2c39'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
