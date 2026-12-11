@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      SCENARIO_SHA: 'e77a93e7ed8773edf512385e8a1231870b0af987'
+      SCENARIO_SHA: '6fda5656c7dab71c97edf11826ec4ad4bf089f9f'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
@@ -188,7 +188,7 @@ jobs:
                         Write-Host ('Failed native test fingerprint: ' + $digest)
                         $messageNode = $test.SelectSingleNode(".//*[local-name()='ErrorInfo']/*[local-name()='Message']")
                         if ($null -ne $messageNode) {
-                          $markers = [regex]::Matches([string]$messageNode.InnerText, '\bSFVG(?:0[1-9]|1[0-5])\b')
+                          $markers = [regex]::Matches([string]$messageNode.InnerText, '\bSFVG(?:0[1-9]|1[0-9]|20)\b')
                           foreach ($marker in $markers) { Write-Host ('Gallery check stage: ' + $marker.Value) }
                         }
                       }
