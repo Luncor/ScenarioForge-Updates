@@ -13,7 +13,7 @@ jobs:
     if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 30
-    # Combined navigation performance checks; no portable ZIP requested.
+    # User-requested portable test ZIP from the successfully validated revisions.
     env:
       SCENARIO_SHA: '09a8bc5af414bcf1e4ac7c8d7c263f4d43035df5'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
