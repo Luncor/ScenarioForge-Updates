@@ -13,9 +13,9 @@ jobs:
     if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 30
-    # Third isolated visual acceptance package; validated source revisions unchanged.
+    # Combined navigation performance checks; no portable ZIP requested.
     env:
-      SCENARIO_SHA: '80aaaeb6f75e26ec3cac82699adc1b0b0560a641'
+      SCENARIO_SHA: 'e767aefca1df870b9cbc492ee49670f3c3a0695a'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
