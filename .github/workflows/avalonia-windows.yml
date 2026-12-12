@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # Combined navigation performance checks; no portable ZIP requested.
     env:
-      SCENARIO_SHA: '531249ad20c9d9c2dc16e21ffa544c1b9f0fe52e'
+      SCENARIO_SHA: '222e72ce0bc846261e824a69afccd186985718b6'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
