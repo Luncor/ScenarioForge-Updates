@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # User-requested portable test ZIP from the successfully validated revisions.
     env:
-      SCENARIO_SHA: '0f93529ccb1c9113b102dabb4233119ecbfaa872'
+      SCENARIO_SHA: '4def73f05abcefdbfc7322b79d2eecbdc932cb76'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
@@ -246,3 +246,49 @@ jobs:
         shell: pwsh
         run: |
           Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge'),(Join-Path $env:RUNNER_TEMP 'scenario-portable-delivery') -Recurse -Force -ErrorAction SilentlyContinue
+
+  harper-release-proof:
+    # Public release bytes only; no private checkout, credentials, or execution.
+    if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[harper-release-proof]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Derive executable SHA-256 from the existing pinned Harper release
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          export HARPER_ZIP="$work/harper.zip"
+          expected=7dee303ef1f79f7930abd479d6cba18a42055f8a5b77ba3c3afe2f13ac4ecb50
+          verified=false
+          for url in 'https://github.com/Automattic/harper/releases/download/v3.2.0/harper-cli-x86_64-pc-windows-msvc.zip' 'https://sourceforge.net/projects/harper.mirror/files/v3.2.0/harper-cli-x86_64-pc-windows-msvc.zip/download'; do
+            rm -f "$HARPER_ZIP"
+            if curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --max-time 70 --max-filesize 41943040 --output "$HARPER_ZIP" "$url" && printf '%s  %s\n' "$expected" "$HARPER_ZIP" | sha256sum --check --status; then
+              verified=true
+              break
+            fi
+          done
+          if [ "$verified" != true ]; then
+            echo 'No release archive matched the previously pinned digest; do not adopt a new digest.'
+            exit 1
+          fi
+          python3 - <<'PY'
+          import hashlib, os, zipfile
+          with zipfile.ZipFile(os.environ["HARPER_ZIP"]) as z:
+              entries = z.infolist()
+              candidates = [i for i in entries if not i.is_dir() and i.filename.replace(chr(92), "/").rsplit("/",1)[-1].lower() == "harper-cli.exe"]
+              assert len(entries) <= 500 and len(candidates) == 1
+              entry = candidates[0]
+              assert 0 < entry.file_size <= 104857600
+              digest = hashlib.sha256()
+              total = 0
+              with z.open(entry) as source:
+                  while chunk := source.read(65536):
+                      total += len(chunk)
+                      assert total <= 104857600
+                      digest.update(chunk)
+              assert total == entry.file_size
+              print("Verified Harper v3.2.0 Windows x64 executable bytes:", total)
+              print("Verified Harper v3.2.0 Windows x64 executable SHA-256:", digest.hexdigest())
+          PY
