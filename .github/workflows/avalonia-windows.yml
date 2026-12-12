@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # User-requested portable test ZIP from the successfully validated revisions.
     env:
-      SCENARIO_SHA: 'e04b319a2d5d48f5f3f34c8faf6129751a2a480f'
+      SCENARIO_SHA: '534c63af9f40cc2f30f0645ff9b31b63f85dbf83'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
@@ -189,7 +189,7 @@ jobs:
                         Write-Host ('Failed native test fingerprint: ' + $digest)
                         $messageNode = $test.SelectSingleNode(".//*[local-name()='ErrorInfo']/*[local-name()='Message']")
                         if ($null -ne $messageNode) {
-                          $markers = [regex]::Matches([string]$messageNode.InnerText, '\b(?:SFVG(?:0[1-9]|[1-5][0-9])|SFRT(?:0[1-9]|[123][0-9]|4[0-7])|SFNT(?:0[1-6]|1[0-9]|9[0-5]|99))\b')
+                          $markers = [regex]::Matches([string]$messageNode.InnerText, '\b(?:SFVG(?:0[1-9]|[1-5][0-9])|SFRT(?:0[1-9]|[123][0-9]|4[0-7])|SFNT(?:0[1-6]|1[0-9]|2[0-3]|9[0-5]|99))\b')
                           foreach ($marker in $markers) { Write-Host ('UI check stage: ' + $marker.Value) }
                         }
                       }
