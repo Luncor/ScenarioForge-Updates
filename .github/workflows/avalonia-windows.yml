@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # User-requested portable test ZIP from the successfully validated revisions.
     env:
-      SCENARIO_SHA: '5e31292120e450fd9a99990e3a78951ad03fa62e'
+      SCENARIO_SHA: '01a2dc2c6aa21c8a7d6024be5015a7172e0c0c37'
       FORGE_SHA: 'c17e6709802c5c407b29c6f4ef3830996b8fd1ee'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
       REQUEST_LAUNCHER_PREVIEW: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[launcher-preview-request]') }}
@@ -41,7 +41,7 @@ jobs:
             if ($revision.commit.sha -ne $Sha) { throw "Pinned revision differs from the approved $Repo branch head." }
             Write-Host "PASS: $Repo source revision."
           }
-          Verify-Revision 'ScenarioForge' 'avalonia-migration' $env:SCENARIO_SHA $env:SCENARIO_TOKEN
+          Verify-Revision 'ScenarioForge' 'main' $env:SCENARIO_SHA $env:SCENARIO_TOKEN
           Verify-Revision 'ForgeRichEditor' 'development' $env:FORGE_SHA $env:FORGE_TOKEN
       - name: Checkout approved private Scenario Forge source
         uses: actions/checkout@v5
@@ -109,6 +109,21 @@ jobs:
             try {
               Invoke-PrivateDotnet -Label 'Native Launcher build' -Arguments @('build','scenario/src/ScenarioForge.Launcher/ScenarioForge.Launcher.csproj','-c','Release')
               Invoke-PrivateDotnet -Label 'Native Launcher transaction and Windows integration checks' -Arguments @('run','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
+              # Real published WPF setup, only on this disposable hosted Windows VM.
+              if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe fixture runner.'}
+              $legacySetup=Join-Path $env:RUNNER_TEMP 'legacy-wpf-fixture.exe'
+              try {
+                if((Test-Path (Join-Path $env:LOCALAPPDATA 'ScenarioForge')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\ScenarioForge'))){throw 'Unexpected fixture profile or installation.'}
+                Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/v0.7.24/ScenarioForge-Setup-0.7.24.exe' -OutFile $legacySetup
+                if((Get-FileHash -LiteralPath $legacySetup -Algorithm SHA256).Hash.ToLowerInvariant() -cne '20ae03b5471b358ec13ac8dc3d2766904239aee9a94ea881c9c85378f50c5559'){throw 'Published WPF fixture hash mismatch.'}
+                $legacyProcess=Start-Process -FilePath $legacySetup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+                if($legacyProcess.ExitCode -ne 0){throw 'Real WPF fixture setup failed.'}
+                $env:SF_REAL_WPF_TRANSITION_FIXTURE='1'
+                Invoke-PrivateDotnet -Label 'Actual published WPF 0.7.24 retirement and original archive protection' -Arguments @('run','--no-build','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
+              } finally {
+                Remove-Item Env:SF_REAL_WPF_TRANSITION_FIXTURE -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath $legacySetup -Force -ErrorAction SilentlyContinue
+              }
             } catch {
               $validationFailures.Add('Native Launcher checks')
               Write-Host 'FAIL: Native Launcher checks (private diagnostic details).'
