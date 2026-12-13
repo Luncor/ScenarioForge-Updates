@@ -1,0 +1,102 @@
+name: Native production package preparation
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact approved ScenarioForge main commit containing release inputs
+        required: true
+        type: string
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[native-production-package]')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      SCENARIO_SHA: ${{ inputs.source_sha || 'e9844f974c75274938ef4bd6dee331f2daa47df7' }}
+      FORGE_SHA: 'c17e6709802c5c407b29c6f4ef3830996b8fd1ee'
+    steps:
+      - name: Verify exact main revision and required private inputs
+        shell: pwsh
+        env:
+          SCENARIO_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if ($env:SCENARIO_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid source revision.' }
+          $headers=@{Authorization="Bearer $env:SCENARIO_TOKEN";Accept='application/vnd.github+json'}
+          $main=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/main' -Headers $headers
+          if($main.commit.sha -cne $env:SCENARIO_SHA){throw 'Approved main head changed.'}
+          Write-Host 'PASS: exact private main revision.'
+      - uses: actions/checkout@v5
+        with:
+          repository: Luncor/ScenarioForge
+          ref: ${{ env.SCENARIO_SHA }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          persist-credentials: false
+          path: scenario
+      - uses: actions/checkout@v5
+        with:
+          repository: Luncor/ForgeRichEditor
+          ref: ${{ env.FORGE_SHA }}
+          token: ${{ secrets.FORGE_SOURCE_READ_TOKEN }}
+          persist-credentials: false
+          path: forge
+      - name: Verify approved inputs before compilation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git -C scenario rev-parse HEAD).Trim() -cne $env:SCENARIO_SHA -or (git -C forge rev-parse HEAD).Trim() -cne $env:FORGE_SHA){throw 'Checkout mismatch.'}
+          [xml]$props=Get-Content -LiteralPath scenario/src/NativeRelease.props -Raw
+          if($props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorSourceRevision').InnerText -cne $env:FORGE_SHA){throw 'Editor pin mismatch.'}
+          foreach($name in @('artwork-v6.part1','artwork-v6.part2','release-public.der')){
+            if(!(Test-Path -LiteralPath "scenario/release-inputs/$name" -PathType Leaf)){throw 'Required approved artwork or public key missing.'}
+          }
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Prepare Rust speech helper toolchain
+        shell: pwsh
+        run: |
+          rustup default stable
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - name: Build exact pinned editor and production packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $feed=Join-Path $env:RUNNER_TEMP 'forge-production-feed'
+          $log=Join-Path $env:RUNNER_TEMP 'forge-production-private.log'
+          $config=Join-Path $env:RUNNER_TEMP 'forge-production-nuget.config'
+          $env:NUGET_PACKAGES=Join-Path $env:RUNNER_TEMP 'forge-production-cache'
+          try {
+            foreach($project in @('forge/src/ForgeRichEditor.Core/ForgeRichEditor.Core.csproj','forge/upstream/src/AvaloniaRichEditor/AvaloniaRichEditor.csproj','forge/src/ForgeRichEditor.Avalonia/ForgeRichEditor.Avalonia.csproj')){
+              dotnet pack $project -c Release -o $feed -p:ForgeIntegrationPack=true *> $log
+              if($LASTEXITCODE -ne 0){
+                $codes=@(Get-Content -LiteralPath $log | ForEach-Object {if($_ -match '\berror\s+((?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5})\s*:'){$Matches[1]}} | Sort-Object -Unique)
+                Write-Host ("Editor diagnostics: "+($codes -join ', '))
+                throw 'Pinned editor package build failed.'
+              }
+            }
+            $escaped=[Security.SecurityElement]::Escape($feed)
+            @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
+            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output (Join-Path $env:RUNNER_TEMP 'native-production-delivery') -SourceRevision $env:SCENARIO_SHA
+          } finally {
+            Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $feed,$env:NUGET_PACKAGES -Recurse -Force -ErrorAction SilentlyContinue
+          }
+      - name: Deliver unsigned production packages for owner-side signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScenarioForge-0.8.0-production-UNSIGNED
+          path: ${{ runner.temp }}/native-production-delivery/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Remove checked-out private source
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -LiteralPath scenario,forge -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'native-production-delivery') -Recurse -Force -ErrorAction SilentlyContinue
