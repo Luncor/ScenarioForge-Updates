@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # User-requested portable test ZIP from the successfully validated revisions.
     env:
-      SCENARIO_SHA: 'd92b065de197d8b855fe0ea138864009e83c44cf'
+      SCENARIO_SHA: 'ddb762dc2899e5d31ade1dcde866d1a568ac08ca'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
@@ -156,6 +156,27 @@ jobs:
             if ($deps.libraries.PSObject.Properties.Name -match 'WebView2' -or (Test-Path (Join-Path $output 'EditorWeb'))) { throw 'Web editor detected.' }
             if (!(Test-Path (Join-Path $output 'ScenarioForge.Avalonia.Test.exe'))) { throw 'Native test executable missing.' }
             Write-Host 'PASS: native-only dependency and executable checks.'
+            try {
+              $workerOutput = Join-Path $env:RUNNER_TEMP 'scenario-private-worker'
+              $workerProject = 'scenario/src/ScenarioForge.MigrationWorker/ScenarioForge.MigrationWorker.csproj'
+              Invoke-PrivateDotnet -Label 'Dedicated migration worker test build' -Arguments @('build',$workerProject,'-c','Release','-p:ScenarioForgeTestBuild=true','--configfile',$config,'-o',$workerOutput)
+              $probeInfo = [System.Diagnostics.ProcessStartInfo]::new()
+              $probeInfo.FileName = Join-Path $workerOutput 'ScenarioForge.MigrationWorker.exe'
+              $probeInfo.UseShellExecute = $false
+              $probeInfo.CreateNoWindow = $true
+              $probeInfo.RedirectStandardInput = $true
+              $probeInfo.RedirectStandardOutput = $true
+              $probeInfo.RedirectStandardError = $true
+              $probe = [System.Diagnostics.Process]::Start($probeInfo)
+              try {
+                $probe.StandardInput.Close()
+                if (!$probe.WaitForExit(30000) -or $probe.ExitCode -ne 2) { throw 'Test worker did not refuse production profile access.' }
+                Write-Host 'PASS: dedicated test worker refuses production profile access.'
+              } finally { $probe.Dispose() }
+            } catch {
+              $validationFailures.Add('Dedicated migration worker build and isolation')
+              Write-Host 'FAIL: dedicated migration worker build and isolation (private diagnostic details).'
+            }
             try {
               Invoke-PrivateDotnet -Label 'Detached editor reading snapshot checks' -Arguments @('test','forge/tests/ForgeRichEditor.IntegrationTests/ForgeRichEditor.IntegrationTests.csproj','-c','Release','--filter','FullyQualifiedName~SnapshotSafetyTests')
             } catch {
