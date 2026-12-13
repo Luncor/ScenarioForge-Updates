@@ -12,7 +12,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     env:
-      SCENARIO_SHA: 'f32e7699726e1a5ad0ec897c19711023ff7e8db9'
+      SCENARIO_SHA: '3c9754fad85b4f3caad93f51041dd799987fcbfc'
       FORGE_SHA: 'c17e6709802c5c407b29c6f4ef3830996b8fd1ee'
     steps:
       - name: Verify exact main revision and required private inputs
@@ -136,7 +136,7 @@ jobs:
               if(!(Test-Path -LiteralPath $report)){throw 'Rehearsal report missing.'}
               $lines=Get-Content -LiteralPath $report
               $lines | Select-Object -Unique | ForEach-Object {
-                if($_ -match '^SF-REHEARSAL (phase [A-Za-z]+|failure [BI][0-9]{2} [A-Za-z]+ 0x[0-9A-F]{8})$' -or $_ -in @('PASS: production-equivalent bootstrap and installed launcher handoff.','PASS: production worker, signed installation, Windows registration, catalog and restore.','PASS: real native production application window opened.')){Write-Host $_}
+                if($_ -match '^SF-REHEARSAL (phase [A-Za-z]+|failure [BI][0-9]{2} [A-Za-z]+ 0x[0-9A-F]{8}|diagnostic [WLF][0-9]{2}|outcome [A-Za-z]+|controller [A-Za-z]+ [A-Za-z]+ [A-Za-z]+ 0x[0-9A-F]{8})$' -or $_ -in @('PASS: production-equivalent bootstrap and installed launcher handoff.','PASS: production worker, signed installation, Windows registration, catalog and restore.','PASS: real native production application window opened.')){Write-Host $_}
               }
               if($exit -ne 0 -or $lines -notcontains 'PASS: production-equivalent bootstrap and installed launcher handoff.' -or $lines -notcontains 'PASS: production worker, signed installation, Windows registration, catalog and restore.' -or $lines -notcontains 'PASS: real native production application window opened.'){throw 'Signed migration rehearsal failed.'}
               Write-Host 'PASS: hosted signed production-equivalent migration rehearsal.'
