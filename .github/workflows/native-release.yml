@@ -21,6 +21,9 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[native-release]') || contains(github.event.head_commit.message, '[native-release-check]'))
     needs: selftest
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       mode: ${{ steps.request.outputs.mode }}
       source: ${{ steps.request.outputs.source }}
@@ -51,7 +54,11 @@ jobs:
               assert re.fullmatch(r'[1-9]\d*',str(p['run']))
               r=json.loads(subprocess.check_output(['gh','api',f"repos/Luncor/ScenarioForge-Updates/actions/runs/{p['run']}"]))
               assert r['conclusion']=='success' and r['head_branch']=='main' and r['path']=='.github/workflows/native-production-package.yml'
-              p['artifact']='ScenarioForge-'+p['version']+'-production-UNSIGNED'
+              inventory=json.loads(subprocess.check_output(['gh','api',f"repos/Luncor/ScenarioForge-Updates/actions/runs/{p['run']}/artifacts"]))
+              allowed={'ScenarioForge-native-production-UNSIGNED','ScenarioForge-'+p['version']+'-production-UNSIGNED'}
+              matches=[a for a in inventory['artifacts'] if a['name'] in allowed and not a['expired']]
+              assert len(matches)==1, 'Expected exactly one eligible unsigned package artifact'
+              p['artifact']=matches[0]['name']
           else:
               assert p['run']==''
               p['run']=os.environ['GITHUB_RUN_ID']
