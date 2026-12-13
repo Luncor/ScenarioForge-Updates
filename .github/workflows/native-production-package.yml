@@ -29,7 +29,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     env:
-      SCENARIO_SHA: ${{ inputs.source_sha || '94665f36f97c8514c668dd3f87f5ac79e8d25fac' }}
+      SCENARIO_SHA: ${{ inputs.source_sha || 'de37252bba5d7f4cf68aaf9d2913a7bc287e030f' }}
       FORGE_SHA: ${{ inputs.forge_sha || 'c17e6709802c5c407b29c6f4ef3830996b8fd1ee' }}
     steps:
       - name: Verify exact main revision and required private inputs
