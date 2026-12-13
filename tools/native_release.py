@@ -103,7 +103,7 @@ def validate_payload(payload, expected=None):
     v=rel["version"]; version(v)
     c=rel["components"]; fields(c,"applicationSourceRevision editorVersion editorSourceRevision launcherVersion documentFormatVersion")
     require(revision(c["applicationSourceRevision"]) and revision(c["editorSourceRevision"]),"Invalid source pin")
-    require(re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)",c["launcherVersion"]) and c["launcherVersion"]==rel["minimumLauncherVersion"],"Invalid launcher version")
+    require(all(isinstance(v,str) and re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)",v) for v in (c["launcherVersion"],rel["minimumLauncherVersion"])) and tuple(map(int,rel["minimumLauncherVersion"].split(".")))<=tuple(map(int,c["launcherVersion"].split("."))),"Invalid launcher version")
     require(re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?",c["editorVersion"]),"Invalid editor version")
     require(re.fullmatch(r"[1-9]\d*\.(0|[1-9]\d*)",c["documentFormatVersion"]),"Invalid format version")
     require(isinstance(rel["releaseNotes"],str) and len(rel["releaseNotes"])<=32000,"Invalid release notes")

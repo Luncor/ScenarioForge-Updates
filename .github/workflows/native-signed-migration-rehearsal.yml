@@ -1,0 +1,140 @@
+name: Native signed migration rehearsal
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/native-signed-migration-rehearsal.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      SCENARIO_SHA: 'f32e7699726e1a5ad0ec897c19711023ff7e8db9'
+      FORGE_SHA: 'c17e6709802c5c407b29c6f4ef3830996b8fd1ee'
+    steps:
+      - name: Verify exact main revision and required private inputs
+        shell: pwsh
+        env:
+          SCENARIO_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if ($env:SCENARIO_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid source revision.' }
+          $headers=@{Authorization="Bearer $env:SCENARIO_TOKEN";Accept='application/vnd.github+json'}
+          $main=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/main' -Headers $headers
+          if($main.commit.sha -cne $env:SCENARIO_SHA){throw 'Approved main head changed.'}
+          Write-Host 'PASS: exact private main revision.'
+      - uses: actions/checkout@v5
+        with:
+          repository: Luncor/ScenarioForge
+          ref: ${{ env.SCENARIO_SHA }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          persist-credentials: false
+          path: scenario
+      - uses: actions/checkout@v5
+        with:
+          repository: Luncor/ForgeRichEditor
+          ref: ${{ env.FORGE_SHA }}
+          token: ${{ secrets.FORGE_SOURCE_READ_TOKEN }}
+          persist-credentials: false
+          path: forge
+      - name: Verify approved inputs before compilation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git -C scenario rev-parse HEAD).Trim() -cne $env:SCENARIO_SHA -or (git -C forge rev-parse HEAD).Trim() -cne $env:FORGE_SHA){throw 'Checkout mismatch.'}
+          [xml]$props=Get-Content -LiteralPath scenario/src/NativeRelease.props -Raw
+          if($props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorSourceRevision').InnerText -cne $env:FORGE_SHA){throw 'Editor pin mismatch.'}
+          foreach($name in @('artwork-v6.part1','artwork-v6.part2','release-public.der')){
+            if(!(Test-Path -LiteralPath "scenario/release-inputs/$name" -PathType Leaf)){throw 'Required approved artwork or public key missing.'}
+          }
+      - name: Parse production PowerShell scripts before compiling
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($script in @('scenario/tools/Build-NativeRelease.ps1','scenario/tools/Import-LauncherArtwork.ps1')){
+            $tokens=$null
+            $errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $script).Path,[ref]$tokens,[ref]$errors)
+            if($errors.Count -ne 0){throw ('PowerShell parser rejected '+$script+': '+(($errors | ForEach-Object {$_.Message}) -join '; '))}
+          }
+          Write-Host 'PASS: production PowerShell syntax.'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Prepare Rust speech helper toolchain
+        shell: pwsh
+        run: |
+          rustup default stable
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+      - name: Build signed rehearsal packages and run installed migration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $feed=Join-Path $env:RUNNER_TEMP 'forge-production-feed'
+          $log=Join-Path $env:RUNNER_TEMP 'forge-production-private.log'
+          $config=Join-Path $env:RUNNER_TEMP 'forge-production-nuget.config'
+          $env:NUGET_PACKAGES=Join-Path $env:RUNNER_TEMP 'forge-production-cache'
+          try {
+            foreach($project in @('forge/src/ForgeRichEditor.Core/ForgeRichEditor.Core.csproj','forge/upstream/src/AvaloniaRichEditor/AvaloniaRichEditor.csproj','forge/src/ForgeRichEditor.Avalonia/ForgeRichEditor.Avalonia.csproj')){
+              dotnet pack $project -c Release -o $feed -p:ForgeIntegrationPack=true *> $log
+              if($LASTEXITCODE -ne 0){
+                $codes=@(Get-Content -LiteralPath $log | ForEach-Object {if($_ -match '\berror\s+((?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5})\s*:'){$Matches[1]}} | Sort-Object -Unique)
+                Write-Host ("Editor diagnostics: "+($codes -join ', '))
+                throw 'Pinned editor package build failed.'
+              }
+            }
+            $escaped=[Security.SecurityElement]::Escape($feed)
+            @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
+            if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe rehearsal runner.'}
+            $root=Join-Path $env:RUNNER_TEMP ('sf-native-rehearsal-'+[Guid]::NewGuid().ToString('N'))
+            $null=New-Item -ItemType Directory -Path $root
+            $packages=Join-Path $root 'packages'
+            $key=[Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve]::NamedCurves.nistP256)
+            try {
+              $pub=Join-Path $root 'ephemeral-public.der'
+              [IO.File]::WriteAllBytes($pub,$key.ExportSubjectPublicKeyInfo())
+              & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $packages -SourceRevision $env:SCENARIO_SHA -RehearsalPublicKey $pub
+              $payload=[IO.File]::ReadAllBytes((Join-Path $packages 'release-payload.json'))
+              $prefix=[Text.Encoding]::ASCII.GetBytes("ScenarioForge.Native.Release.v1"+[char]0)
+              $message=[byte[]]($prefix+$payload)
+              $signature=$key.SignData($message,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.DSASignatureFormat]::IeeeP1363FixedFieldConcatenation)
+              $envelope=@{payload=[Convert]::ToBase64String($payload);signature=[Convert]::ToBase64String($signature)} | ConvertTo-Json -Compress
+              [IO.File]::WriteAllText((Join-Path $packages 'release.signed.json'),$envelope,[Text.UTF8Encoding]::new($false))
+              Write-Host 'PASS: ephemeral rehearsal signature (never production trust).'
+            } finally {$key.Dispose()}
+            if((Test-Path (Join-Path $env:LOCALAPPDATA 'ScenarioForge')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\ScenarioForge'))){throw 'Unexpected initial profile.'}
+            $legacy=Join-Path $root 'legacy-setup.exe'
+            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/v0.7.24/ScenarioForge-Setup-0.7.24.exe' -OutFile $legacy
+            if((Get-FileHash -LiteralPath $legacy -Algorithm SHA256).Hash.ToLowerInvariant() -cne '20ae03b5471b358ec13ac8dc3d2766904239aee9a94ea881c9c85378f50c5559'){throw 'Published WPF fixture hash mismatch.'}
+            $legacyProcess=Start-Process -FilePath $legacy -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+            if($legacyProcess.ExitCode -ne 0){throw 'Real WPF setup failed.'}
+            Write-Host 'PASS: real published WPF installed.'
+            $bootstrap=Join-Path $root 'bootstrap'
+            [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $packages 'ScenarioForge-Installer-0.8.1-win-x64.zip'),$bootstrap)
+            $env:SF_CI_REHEARSAL_ROOT=$root
+            try {
+              $process=Start-Process -FilePath (Join-Path $bootstrap 'ScenarioForge.Launcher.exe') -ArgumentList '--ci-migration-bootstrap' -WorkingDirectory $bootstrap -PassThru
+              if(!$process.WaitForExit(660000)){throw 'Rehearsal exceeded deadline.'}
+              $exit=$process.ExitCode
+              $report=Join-Path $root 'result.txt'
+              if(!(Test-Path -LiteralPath $report)){throw 'Rehearsal report missing.'}
+              $lines=Get-Content -LiteralPath $report
+              $lines | Select-Object -Unique | ForEach-Object {
+                if($_ -match '^SF-REHEARSAL (phase [A-Za-z]+|failure [BI][0-9]{2} [A-Za-z]+ 0x[0-9A-F]{8})$' -or $_ -in @('PASS: production-equivalent bootstrap and installed launcher handoff.','PASS: production worker, signed installation, Windows registration, catalog and restore.','PASS: real native production application window opened.')){Write-Host $_}
+              }
+              if($exit -ne 0 -or $lines -notcontains 'PASS: production-equivalent bootstrap and installed launcher handoff.' -or $lines -notcontains 'PASS: production worker, signed installation, Windows registration, catalog and restore.' -or $lines -notcontains 'PASS: real native production application window opened.'){throw 'Signed migration rehearsal failed.'}
+              Write-Host 'PASS: hosted signed production-equivalent migration rehearsal.'
+            } finally {Remove-Item Env:SF_CI_REHEARSAL_ROOT -ErrorAction SilentlyContinue}
+          } finally {
+            Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $feed,$env:NUGET_PACKAGES -Recurse -Force -ErrorAction SilentlyContinue
+          }
+      - name: Remove private and rehearsal material
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -LiteralPath scenario,forge -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Directory -Filter 'sf-native-rehearsal-*' | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
