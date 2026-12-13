@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # User-requested portable test ZIP from the successfully validated revisions.
     env:
-      SCENARIO_SHA: '01a2dc2c6aa21c8a7d6024be5015a7172e0c0c37'
+      SCENARIO_SHA: 'c2a6b77e3b9a50cd23d744f5f16255b0fa20ac2a'
       FORGE_SHA: 'c17e6709802c5c407b29c6f4ef3830996b8fd1ee'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
       REQUEST_LAUNCHER_PREVIEW: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[launcher-preview-request]') }}
@@ -109,21 +109,6 @@ jobs:
             try {
               Invoke-PrivateDotnet -Label 'Native Launcher build' -Arguments @('build','scenario/src/ScenarioForge.Launcher/ScenarioForge.Launcher.csproj','-c','Release')
               Invoke-PrivateDotnet -Label 'Native Launcher transaction and Windows integration checks' -Arguments @('run','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
-              # Real published WPF setup, only on this disposable hosted Windows VM.
-              if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe fixture runner.'}
-              $legacySetup=Join-Path $env:RUNNER_TEMP 'legacy-wpf-fixture.exe'
-              try {
-                if((Test-Path (Join-Path $env:LOCALAPPDATA 'ScenarioForge')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\ScenarioForge'))){throw 'Unexpected fixture profile or installation.'}
-                Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/v0.7.24/ScenarioForge-Setup-0.7.24.exe' -OutFile $legacySetup
-                if((Get-FileHash -LiteralPath $legacySetup -Algorithm SHA256).Hash.ToLowerInvariant() -cne '20ae03b5471b358ec13ac8dc3d2766904239aee9a94ea881c9c85378f50c5559'){throw 'Published WPF fixture hash mismatch.'}
-                $legacyProcess=Start-Process -FilePath $legacySetup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
-                if($legacyProcess.ExitCode -ne 0){throw 'Real WPF fixture setup failed.'}
-                $env:SF_REAL_WPF_TRANSITION_FIXTURE='1'
-                Invoke-PrivateDotnet -Label 'Actual published WPF 0.7.24 retirement and original archive protection' -Arguments @('run','--no-build','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
-              } finally {
-                Remove-Item Env:SF_REAL_WPF_TRANSITION_FIXTURE -ErrorAction SilentlyContinue
-                Remove-Item -LiteralPath $legacySetup -Force -ErrorAction SilentlyContinue
-              }
             } catch {
               $validationFailures.Add('Native Launcher checks')
               Write-Host 'FAIL: Native Launcher checks (private diagnostic details).'
@@ -257,6 +242,153 @@ jobs:
               if ($sessionResults) { Remove-Item -LiteralPath $sessionResults -Recurse -Force -ErrorAction SilentlyContinue }
             }
             if ($validationFailures.Count -gt 0) { throw ('Independent validation failed: ' + ($validationFailures -join '; ') + '. Use private diagnostics.') }
+            # Same-run composition: build-verified isolated native worker + actual
+            # published WPF installation + worker archive + retirement + activation.
+            if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe fixture runner.'}
+            $legacySetup=Join-Path $env:RUNNER_TEMP 'legacy-wpf-combined.exe'
+            $combinedStage='initial-state'
+            try {
+              if((Test-Path (Join-Path $env:LOCALAPPDATA 'ScenarioForge')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\ScenarioForge'))){throw 'Unexpected fixture profile or installation.'}
+              $combinedStage='download'
+              Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/v0.7.24/ScenarioForge-Setup-0.7.24.exe' -OutFile $legacySetup
+              if((Get-FileHash -LiteralPath $legacySetup -Algorithm SHA256).Hash.ToLowerInvariant() -cne '20ae03b5471b358ec13ac8dc3d2766904239aee9a94ea881c9c85378f50c5559'){throw 'Published WPF fixture hash mismatch.'}
+              $combinedStage='install'
+              $legacyProcess=Start-Process -FilePath $legacySetup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+              if($legacyProcess.ExitCode -ne 0){throw 'Real WPF fixture setup failed.'}
+              Write-Host 'PASS: actual published WPF installed before combined migration.'
+              $combinedStage='stamps'
+              $stamps=Join-Path $env:GITHUB_WORKSPACE 'scenario/tests/ScenarioForge.NativeEditorChecks/bin/Release/net10.0'
+              if(!(Test-Path (Join-Path $stamps 'ScenarioForge.MigrationWorkerFixture.path')) -or !(Test-Path (Join-Path $stamps 'ScenarioForge.MigrationWorkerFixture.sha256'))){throw 'Worker build stamps missing.'}
+              $env:SF_REAL_WPF_TRANSITION_FIXTURE='2'
+              $env:SF_MIGRATION_FIXTURE_STAMPS=$stamps
+              $combinedStage='migration'
+              dotnet run --no-build --project scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj -c Release *> $log
+              $combinedExit=$LASTEXITCODE
+              Get-Content -LiteralPath $log | ForEach-Object {
+                if($_ -match '^SF-COMBINED failure: stage 0[1-8] [A-Za-z]+ 0x[0-9A-F]{8}
+            # Explicit one-shot delivery request. Ordinary validation never uploads binaries.
+            if ($env:REQUEST_TEST_ZIP -eq 'true') {
+              $package = Join-Path $env:RUNNER_TEMP 'scenario-portable-delivery'
+              New-Item -ItemType Directory -Path $package -Force | Out-Null
+              # Only published application files, never repository, package feed, logs or symbols.
+              Get-ChildItem -LiteralPath $output -Recurse -File | Where-Object {
+                $_.Extension -notin @('.pdb','.cs','.csproj','.sln','.nupkg','.snupkg','.log','.binlog','.map') -and
+                $_.Name -notmatch '^\.(git|env)'
+              } | ForEach-Object {
+                $relative = [System.IO.Path]::GetRelativePath($output,$_.FullName)
+                $target = Join-Path $package $relative
+                New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+                Copy-Item -LiteralPath $_.FullName -Destination $target
+              }
+              if (!(Test-Path (Join-Path $package 'ScenarioForge.Avalonia.Test.exe'))) { throw 'Test executable missing from delivery.' }
+              @('Scenario Forge Avalonia - isolated Windows x64 preview',
+                'Extract the entire ZIP before opening ScenarioForge.Avalonia.Test.exe.',
+                'This is not an installer or production update.',
+                'Preview profile: %LOCALAPPDATA%\ScenarioForge-Avalonia-Test',
+                'Use copies of projects only. Do not invoke migration rehearsal for visual testing.') |
+                Set-Content -LiteralPath (Join-Path $package 'TEST-README.txt') -Encoding utf8
+              if ($env:REQUEST_LAUNCHER_PREVIEW -eq 'true') {
+                $preview = Join-Path $env:RUNNER_TEMP 'scenario-launcher-visual'
+                $launcherProject = 'scenario/src/ScenarioForge.Launcher/ScenarioForge.Launcher.csproj'
+                try {
+                  Invoke-PrivateDotnet -Label 'Isolated Launcher visual preview restore' -Arguments @('restore',$launcherProject,'-r','win-x64','-p:SelfContained=true','-p:ScenarioForgeLauncherVisualPreview=true','--configfile',$config)
+                  Invoke-PrivateDotnet -Label 'Isolated Launcher visual preview publish' -Arguments @('publish',$launcherProject,'--no-restore','-c','Release','-r','win-x64','--self-contained','true','-p:ScenarioForgeLauncherVisualPreview=true','-o',$preview)
+                  if (!(Test-Path (Join-Path $preview 'ScenarioForge.Launcher.exe'))) { throw 'Launcher preview executable missing.' }
+                  if (Test-Path (Join-Path $preview 'Artwork')) { throw 'Private artwork cannot be included in public preview artifact.' }
+                  $previewDelivery = Join-Path $package 'LauncherPreview'
+                  Get-ChildItem -LiteralPath $preview -Recurse -File | Where-Object {
+                    $_.Extension -notin @('.pdb','.cs','.csproj','.sln','.nupkg','.snupkg','.log','.binlog','.map','.pem','.pfx','.key') -and
+                    $_.Name -notmatch '^\.(git|env)'
+                  } | ForEach-Object {
+                    $relative = [System.IO.Path]::GetRelativePath($preview,$_.FullName)
+                    $target = Join-Path $previewDelivery $relative
+                    New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+                    Copy-Item -LiteralPath $_.FullName -Destination $target
+                  }
+                  @('Visual preview only. Production install, update and removal actions are disabled.',
+                    'Extract the separately provided approved artwork ZIP into this LauncherPreview directory.',
+                    'Do not remove WPF or migrate real user data for this preview.') |
+                    Set-Content -LiteralPath (Join-Path $previewDelivery 'VISUAL-README.txt') -Encoding utf8
+                  Write-Host 'PASS: isolated Launcher visual delivery (artwork excluded).'
+                } finally { Remove-Item -LiteralPath $preview -Recurse -Force -ErrorAction SilentlyContinue }
+              }
+            }
+          } finally {
+            Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $feed,$output,$env:NUGET_PACKAGES -Recurse -Force -ErrorAction SilentlyContinue
+          }
+      - name: Upload requested portable test ZIP
+        if: success() && env.REQUEST_TEST_ZIP == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScenarioForge-Avalonia-Test-win-x64
+          path: ${{ runner.temp }}/scenario-portable-delivery/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+      - name: Clean up private source
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge'),(Join-Path $env:RUNNER_TEMP 'scenario-portable-delivery') -Recurse -Force -ErrorAction SilentlyContinue
+
+  harper-release-proof:
+    # Public release bytes only; no private checkout, credentials, or execution.
+    if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[harper-release-proof]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Derive executable SHA-256 from the existing pinned Harper release
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          export HARPER_ZIP="$work/harper.zip"
+          expected=7dee303ef1f79f7930abd479d6cba18a42055f8a5b77ba3c3afe2f13ac4ecb50
+          verified=false
+          for url in 'https://github.com/Automattic/harper/releases/download/v3.2.0/harper-cli-x86_64-pc-windows-msvc.zip' 'https://sourceforge.net/projects/harper.mirror/files/v3.2.0/harper-cli-x86_64-pc-windows-msvc.zip/download'; do
+            rm -f "$HARPER_ZIP"
+            if curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --max-time 70 --max-filesize 41943040 --output "$HARPER_ZIP" "$url" && printf '%s  %s\n' "$expected" "$HARPER_ZIP" | sha256sum --check --status; then
+              verified=true
+              break
+            fi
+          done
+          if [ "$verified" != true ]; then
+            echo 'No release archive matched the previously pinned digest; do not adopt a new digest.'
+            exit 1
+          fi
+          python3 - <<'PY'
+          import hashlib, os, zipfile
+          with zipfile.ZipFile(os.environ["HARPER_ZIP"]) as z:
+              entries = z.infolist()
+              candidates = [i for i in entries if not i.is_dir() and i.filename.replace(chr(92), "/").rsplit("/",1)[-1].lower() == "harper-cli.exe"]
+              assert len(entries) <= 500 and len(candidates) == 1
+              entry = candidates[0]
+              assert 0 < entry.file_size <= 104857600
+              digest = hashlib.sha256()
+              total = 0
+              with z.open(entry) as source:
+                  while chunk := source.read(65536):
+                      total += len(chunk)
+                      assert total <= 104857600
+                      digest.update(chunk)
+              assert total == entry.file_size
+              print("Verified Harper v3.2.0 Windows x64 executable bytes:", total)
+              print("Verified Harper v3.2.0 Windows x64 executable SHA-256:", digest.hexdigest())
+          PY
+){Write-Host $_}
+                if($_ -ceq 'PASS: combined installed WPF, native worker archive, retirement, activation, catalog reopen, archive restore and synthetic application publication.'){Write-Host $_}
+              }
+              if($combinedExit -ne 0){throw 'Combined transition checks failed.'}
+              Write-Host 'PASS: combined WPF transition fixture.'
+            } catch {
+              Write-Host ('FAIL: combined fixture stage '+$combinedStage+'; type '+$_.Exception.GetType().Name)
+              throw 'Combined transition fixture failed.'
+            } finally {
+              Remove-Item Env:SF_REAL_WPF_TRANSITION_FIXTURE,Env:SF_MIGRATION_FIXTURE_STAMPS -ErrorAction SilentlyContinue
+              Remove-Item -LiteralPath $legacySetup -Force -ErrorAction SilentlyContinue
+            }
             # Explicit one-shot delivery request. Ordinary validation never uploads binaries.
             if ($env:REQUEST_TEST_ZIP -eq 'true') {
               $package = Join-Path $env:RUNNER_TEMP 'scenario-portable-delivery'
