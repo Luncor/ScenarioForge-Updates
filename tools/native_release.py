@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Native release signing/publication. No source or executable from artifact is run."""
-import base64, hashlib, json, os, pathlib, re, subprocess, sys, tempfile, zipfile
+import base64, hashlib, json, os, pathlib, re, subprocess, sys, tempfile, time, urllib.parse, zipfile
 REPO = "Luncor/ScenarioForge-Updates"
 PUBLIC_KEY = base64.b64decode("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfAQy+GLT34UWkH9Ypxjwg6u3d3twcTF48fqH9XkO/PbpFcFdcFAIU0N7w73d86aZxCXB5Nk3Zndy8g4ipXKFrA==")
 DOMAIN = b"ScenarioForge.Native.Release.v1\0"
@@ -157,58 +157,95 @@ def assets(r):
     pages=json.loads(gh("api","--paginate","--slurp",f"repos/{REPO}/releases/{r['id']}/assets?per_page=100"))
     return {a["name"]:a for page in pages for a in page}
 
-def download(tag,name,directory):
-    gh("release","download",tag,"--repo",REPO,"--pattern",name,"--dir",str(directory),"--clobber")
-    return directory/name
+def get_release(release_id, tag):
+    r=api(f"repos/{REPO}/releases/{release_id}")
+    require(r["id"]==release_id and r["tag_name"]==tag,"Release identity mismatch")
+    return r
+
+def find_release(tag, known_id=None):
+    if known_id is not None:
+        return get_release(known_id,tag)
+    return releases().get(tag)
+
+def asset_ready(r,name):
+    for attempt in range(6):
+        a=assets(r).get(name)
+        if a and a["state"]=="uploaded": return a
+        if attempt<5: time.sleep(2**attempt)
+    raise ValueError("Release asset did not become ready: "+name)
+
+def download_asset(r,name,directory):
+    a=asset_ready(r,name)
+    target=directory/name
+    with target.open("wb") as f:
+        proc=subprocess.run(["gh","api","-H","Accept: application/octet-stream",f"repos/{REPO}/releases/assets/{a['id']}"],stdout=f,stderr=subprocess.PIPE)
+    require(proc.returncode==0 and target.stat().st_size==a["size"],"Release asset download failed: "+name)
+    return target
 
 def check_remote(r,p):
-    a=assets(r).get(p.name)
-    require(a and a["size"]==p.stat().st_size and a["state"]=="uploaded","Missing/incomplete remote asset")
+    a=asset_ready(r,p.name)
+    require(a["size"]==p.stat().st_size,"Remote asset size mismatch: "+p.name)
     digest=a.get("digest")
     if digest:
-        require(digest=="sha256:"+hash_file(p),"Remote digest mismatch")
+        require(digest=="sha256:"+hash_file(p),"Remote digest mismatch: "+p.name)
     else:
         with tempfile.TemporaryDirectory(prefix="sf-remote-") as d:
-            remote=download(r["tag_name"],p.name,pathlib.Path(d))
-            require(hash_file(remote)==hash_file(p),"Downloaded remote asset differs")
+            remote=download_asset(r,p.name,pathlib.Path(d))
+            require(hash_file(remote)==hash_file(p),"Downloaded remote asset differs: "+p.name)
 
 def ensure_asset(r,p):
-    if p.name not in assets(r):
-        gh("release","upload",r["tag_name"],str(p),"--repo",REPO)
+    a=assets(r).get(p.name)
+    if a is None:
+        # Use the release ID; an unpublished draft tag may not exist yet.
+        url=f"https://uploads.github.com/repos/{REPO}/releases/{r['id']}/assets?name="+urllib.parse.quote(p.name,safe="")
+        proc=subprocess.run(["curl","--silent","--show-error","--fail-with-body","--request","POST",
+            "--header","Authorization: Bearer "+os.environ["GH_TOKEN"],
+            "--header","Content-Type: application/octet-stream",
+            "--header","Accept: application/vnd.github+json",
+            "--data-binary","@"+str(p),url],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        require(proc.returncode==0,"GitHub asset upload failed: "+p.name)
+        uploaded=json.loads(proc.stdout)
+        require(uploaded["name"]==p.name and uploaded["size"]==p.stat().st_size,"Upload response mismatch")
     check_remote(r,p)
+    print("PASS: verified release asset "+p.name,flush=True)
 
 def create_draft(tag,title,notes):
-    gh("release","create",tag,"--repo",REPO,"--target",os.environ["GITHUB_SHA"],"--draft","--latest=false","--title",title,"--notes",notes)
-    r=releases().get(tag);require(r and r["draft"],"Draft not found")
+    # POST returns the authoritative ID; do not rely on immediate list visibility.
+    r=api(f"repos/{REPO}/releases","POST",{"tag_name":tag,"target_commitish":os.environ["GITHUB_SHA"],
+        "name":title,"body":notes,"draft":True,"prerelease":False,"make_latest":"false"})
+    require(r["draft"] and r["tag_name"]==tag and type(r["id"]) is int,"Draft creation response mismatch")
+    print("PASS: created draft "+tag+" (id "+str(r["id"])+")",flush=True)
     return r
 
 def publish_draft(r):
     if r["draft"]:
-        api(f"repos/{REPO}/releases/{r['id']}","PATCH",{"draft":False,"make_latest":"false"})
-    r=releases().get(r["tag_name"]); require(r and not r["draft"],"Release not published")
+        updated=api(f"repos/{REPO}/releases/{r['id']}","PATCH",{"draft":False,"make_latest":"false"})
+        require(updated["id"]==r["id"] and updated["tag_name"]==r["tag_name"] and not updated["draft"],"Release publication response mismatch")
+    r=get_release(r["id"],r["tag_name"])
+    require(not r["draft"],"Release not published")
     return r
 
 def publish(folder,expected,envelope):
     payload,p,names=check_packages(folder,expected)
     require(verify(envelope.read_bytes())==payload,"Signed payload differs from build")
-    v=p["release"]["version"]; tag="native-v"+v; allr=releases(); stable=allr.get("native-stable")
+    v=p["release"]["version"]; tag="native-v"+v; stable=find_release("native-stable")
     # The WPF updater uses releases/latest/download/latest.json. NEVER mark native latest.
     prior=None
     if stable and MANIFEST in assets(stable):
         with tempfile.TemporaryDirectory(prefix="sf-stable-") as d:
-            prior=validate_payload(verify(download("native-stable",MANIFEST,pathlib.Path(d)).read_bytes()))
+            prior=validate_payload(verify(download_asset(stable,MANIFEST,pathlib.Path(d)).read_bytes()))
         old=prior["release"]
         require(version(v)>=version(old["version"]),"Stable downgrade refused")
         if v==old["version"]: require(prior==p,"Same version has different signed content")
         if old["components"]["editorVersion"]==p["release"]["components"]["editorVersion"]:
             require(old["components"]["editorSourceRevision"]==p["release"]["components"]["editorSourceRevision"],"Editor revision changed without version bump")
     # Do not replace versioned binaries, even after a partial retry.
-    r=allr.get(tag) or create_draft(tag,"Scenario Forge "+v+" — Native Edition",p["release"]["releaseNotes"])
+    r=find_release(tag,480852453 if v=="0.8.0" else None) or create_draft(tag,"Scenario Forge "+v+" — Native Edition",p["release"]["releaseNotes"])
     for name in names: ensure_asset(r,folder/name)
     # ECDSA may yield another valid signature over identical payload on retry.
     if MANIFEST in assets(r):
         with tempfile.TemporaryDirectory(prefix="sf-version-") as d:
-            oldenv=download(tag,MANIFEST,pathlib.Path(d)).read_bytes()
+            oldenv=download_asset(r,MANIFEST,pathlib.Path(d)).read_bytes()
             require(verify(oldenv)==payload,"Versioned manifest differs")
             envelope.write_bytes(oldenv)
     else: ensure_asset(r,envelope)
@@ -217,7 +254,7 @@ def publish(folder,expected,envelope):
     for name in names: check_remote(r,folder/name)
     check_remote(r,envelope)
     # Only after complete immutable version release is visible, advance native feed.
-    stable=releases().get("native-stable") or create_draft("native-stable","Scenario Forge Native update channel","Signed native update manifest. Download the versioned Installer for first transition.")
+    stable=stable or find_release("native-stable") or create_draft("native-stable","Scenario Forge Native update channel","Signed native update manifest. Download the versioned Installer for first transition.")
     current=assets(stable).get(MANIFEST)
     if current and prior==p:
         print("PASS: identical stable release already active.")
@@ -236,7 +273,9 @@ def publish(folder,expected,envelope):
     else: ensure_asset(stable,envelope)
     stable=publish_draft(stable)
     with tempfile.TemporaryDirectory(prefix="sf-final-") as d:
-        require(verify(download("native-stable",MANIFEST,pathlib.Path(d)).read_bytes())==payload,"Published stable manifest differs")
+        require(verify(download_asset(stable,MANIFEST,pathlib.Path(d)).read_bytes())==payload,"Published stable manifest differs")
+    latest=api(f"repos/{REPO}/releases/latest")
+    require(not latest["tag_name"].startswith("native-"),"Legacy latest release was displaced")
     print("PASS: versioned native packages and signed stable feed verified. WPF latest untouched.")
 
 def selftest():
