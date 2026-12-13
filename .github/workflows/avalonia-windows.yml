@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # User-requested portable test ZIP from the successfully validated revisions.
     env:
-      SCENARIO_SHA: 'b33f4b9cae471a0c331716286a7e55defa77108c'
+      SCENARIO_SHA: 'b791189596528512d6a0c743ed4c3bb45773a75c'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
     steps:
@@ -99,6 +99,13 @@ jobs:
           $validationFailures = [System.Collections.Generic.List[string]]::new()
           try {
             # Independent checks share one batch; a test failure need not hide the other source's errors.
+            try {
+              Invoke-PrivateDotnet -Label 'Native Launcher build' -Arguments @('build','scenario/src/ScenarioForge.Launcher/ScenarioForge.Launcher.csproj','-c','Release')
+              Invoke-PrivateDotnet -Label 'Native Launcher transaction and Windows integration checks' -Arguments @('run','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
+            } catch {
+              $validationFailures.Add('Native Launcher checks')
+              Write-Host 'FAIL: Native Launcher checks (private diagnostic details).'
+            }
             try {
               Invoke-PrivateDotnet -Label 'Native storage and architecture checks' -Arguments @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
             } catch {
