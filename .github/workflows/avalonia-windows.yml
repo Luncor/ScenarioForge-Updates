@@ -160,7 +160,8 @@ jobs:
             try {
               $workerOutput = Join-Path $env:RUNNER_TEMP 'scenario-private-worker'
               $workerProject = 'scenario/src/ScenarioForge.MigrationWorker/ScenarioForge.MigrationWorker.csproj'
-              Invoke-PrivateDotnet -Label 'Dedicated migration worker test build' -Arguments @('build',$workerProject,'-c','Release','-p:ScenarioForgeTestBuild=true','--configfile',$config,'-o',$workerOutput)
+              # The worker and native app share project references. Avoid concurrent compiler writes to shared intermediates.
+              Invoke-PrivateDotnet -Label 'Dedicated migration worker test build' -Arguments @('build',$workerProject,'-c','Release','-p:ScenarioForgeTestBuild=true','--configfile',$config,'-o',$workerOutput,'--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false')
               $probeInfo = [System.Diagnostics.ProcessStartInfo]::new()
               $probeInfo.FileName = Join-Path $workerOutput 'ScenarioForge.MigrationWorker.exe'
               $probeInfo.UseShellExecute = $false
