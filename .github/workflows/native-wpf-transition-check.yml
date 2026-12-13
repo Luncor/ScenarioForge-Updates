@@ -14,7 +14,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     env:
-      SCENARIO_SHA: '025bc50ba6678fe13943513fd05b0b30c7680d40'
+      SCENARIO_SHA: '960c54ac0910aeb44366dabe7a38fe80a7e560d7'
     steps:
       - name: Verify approved source
         shell: pwsh
