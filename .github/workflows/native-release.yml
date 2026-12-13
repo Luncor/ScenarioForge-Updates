@@ -1,0 +1,129 @@
+name: Native release orchestration
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-release-orchestration
+  cancel-in-progress: false
+jobs:
+  selftest:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[native-release-check]') || contains(github.event.head_commit.message, '[native-release]'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: python3 tools/native_release.py selftest
+  plan:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[native-release]'))
+    needs: selftest
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.request.outputs.mode }}
+      source: ${{ steps.request.outputs.source }}
+      forge: ${{ steps.request.outputs.forge }}
+      version: ${{ steps.request.outputs.version }}
+      run: ${{ steps.request.outputs.run }}
+      artifact: ${{ steps.request.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify explicit release request
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          p=json.loads(Path('native-release-request.json').read_text())
+          assert set(p)=={'mode','source','forge','version','run'}
+          assert p['mode'] in ('build','existing')
+          assert all(re.fullmatch('[0-9a-f]{40}',p[k]) for k in ('source','forge'))
+          assert re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)',p['version'])
+          if p['mode']=='existing':
+              assert re.fullmatch(r'[1-9]\d*',str(p['run']))
+              r=json.loads(subprocess.check_output(['gh','api',f"repos/Luncor/ScenarioForge-Updates/actions/runs/{p['run']}"]))
+              assert r['conclusion']=='success' and r['head_branch']=='main' and r['path']=='.github/workflows/native-production-package.yml'
+              p['artifact']='ScenarioForge-'+p['version']+'-production-UNSIGNED'
+          else:
+              assert p['run']==''
+              p['run']=os.environ['GITHUB_RUN_ID']
+              p['artifact']='ScenarioForge-native-production-UNSIGNED'
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              for k,v in p.items(): f.write(f'{k}={v}\n')
+          PY
+  build:
+    needs: plan
+    if: needs.plan.outputs.mode == 'build'
+    uses: ./.github/workflows/native-production-package.yml
+    with:
+      source_sha: ${{ needs.plan.outputs.source }}
+      forge_sha: ${{ needs.plan.outputs.forge }}
+    secrets:
+      SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+      FORGE_SOURCE_READ_TOKEN: ${{ secrets.FORGE_SOURCE_READ_TOKEN }}
+  sign:
+    needs: [plan, build]
+    if: always() && needs.plan.result == 'success' && ((needs.plan.outputs.mode == 'existing' && needs.build.result == 'skipped') || needs.build.result == 'success')
+    runs-on: ubuntu-latest
+    environment: native-signing
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.artifact }}
+          run-id: ${{ needs.plan.outputs.run }}
+          github-token: ${{ github.token }}
+          path: unsigned
+      - name: Sign exact verified packages
+        env:
+          SF_SIGN_PFX_B64: ${{ secrets.NATIVE_SIGN_PFX_B64 }}
+          SF_PFX_PASSWORD: ${{ secrets.NATIVE_SIGN_PFX_PASSWORD }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          SOURCE: ${{ needs.plan.outputs.source }}
+          FORGE: ${{ needs.plan.outputs.forge }}
+        run: python3 tools/native_release.py sign unsigned "$VERSION" "$SOURCE" "$FORGE" signed/native-latest.signed.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-signed-manifest
+          path: signed/native-latest.signed.json
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: [plan, sign]
+    if: always() && needs.plan.result == 'success' && needs.sign.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.artifact }}
+          run-id: ${{ needs.plan.outputs.run }}
+          github-token: ${{ github.token }}
+          path: unsigned
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-signed-manifest
+          path: signed
+      - name: Independently verify and publish versioned release then native feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          SOURCE: ${{ needs.plan.outputs.source }}
+          FORGE: ${{ needs.plan.outputs.forge }}
+        run: python3 tools/native_release.py publish unsigned "$VERSION" "$SOURCE" "$FORGE" signed/native-latest.signed.json

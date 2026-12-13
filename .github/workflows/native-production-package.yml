@@ -1,5 +1,18 @@
 name: Native production package preparation
 on:
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      forge_sha:
+        required: true
+        type: string
+    secrets:
+      SOURCE_READ_TOKEN:
+        required: true
+      FORGE_SOURCE_READ_TOKEN:
+        required: true
   workflow_dispatch:
     inputs:
       source_sha:
@@ -12,12 +25,12 @@ permissions:
   contents: read
 jobs:
   package:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[native-production-package]')
+    if: inputs.source_sha != '' || contains(github.event.head_commit.message, '[native-production-package]')
     runs-on: windows-latest
     timeout-minutes: 45
     env:
       SCENARIO_SHA: ${{ inputs.source_sha || '94665f36f97c8514c668dd3f87f5ac79e8d25fac' }}
-      FORGE_SHA: 'c17e6709802c5c407b29c6f4ef3830996b8fd1ee'
+      FORGE_SHA: ${{ inputs.forge_sha || 'c17e6709802c5c407b29c6f4ef3830996b8fd1ee' }}
     steps:
       - name: Verify exact main revision and required private inputs
         shell: pwsh
@@ -100,10 +113,10 @@ jobs:
       - name: Deliver unsigned production packages for owner-side signing
         uses: actions/upload-artifact@v4
         with:
-          name: ScenarioForge-0.8.0-production-UNSIGNED
+          name: ScenarioForge-native-production-UNSIGNED
           path: ${{ runner.temp }}/native-production-delivery/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
       - name: Remove checked-out private source
         if: always()
