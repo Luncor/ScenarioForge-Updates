@@ -92,10 +92,23 @@ jobs:
             $root=Join-Path $env:RUNNER_TEMP ('sf-native-rehearsal-'+[Guid]::NewGuid().ToString('N'))
             $null=New-Item -ItemType Directory -Path $root
             $packages=Join-Path $root 'packages'
-            $key=[Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve]::NamedCurves.nistP256)
+            $key=$null
             try {
+              # PowerShell does not resolve ECCurve.NamedCurves.nistP256 through
+              # the nested type as C# does. Select the curve explicitly.
+              $curve=[Security.Cryptography.ECCurve]::CreateFromValue('1.2.840.10045.3.1.7')
+              $key=[Security.Cryptography.ECDsa]::Create()
+              if($null -eq $key){throw 'Ephemeral ECDSA provider unavailable.'}
+              $key.GenerateKey($curve)
+              if($key.KeySize -ne 256){throw 'Unexpected rehearsal key size.'}
+              $probe=[Text.Encoding]::ASCII.GetBytes('ScenarioForge rehearsal key self-test')
+              $proof=$key.SignData($probe,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.DSASignatureFormat]::IeeeP1363FixedFieldConcatenation)
+              if($proof.Length -ne 64 -or !$key.VerifyData($probe,$proof,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.DSASignatureFormat]::IeeeP1363FixedFieldConcatenation)){throw 'Ephemeral P-256 signature self-test failed.'}
               $pub=Join-Path $root 'ephemeral-public.der'
-              [IO.File]::WriteAllBytes($pub,$key.ExportSubjectPublicKeyInfo())
+              $spki=$key.ExportSubjectPublicKeyInfo()
+              if($spki.Length -ne 91){throw 'Unexpected rehearsal public key encoding.'}
+              [IO.File]::WriteAllBytes($pub,$spki)
+              Write-Host 'PASS: ephemeral P-256 key generation and signature self-test.'
               & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $packages -SourceRevision $env:SCENARIO_SHA -RehearsalPublicKey $pub
               $payload=[IO.File]::ReadAllBytes((Join-Path $packages 'release-payload.json'))
               $prefix=[Text.Encoding]::ASCII.GetBytes("ScenarioForge.Native.Release.v1"+[char]0)
@@ -104,7 +117,7 @@ jobs:
               $envelope=@{payload=[Convert]::ToBase64String($payload);signature=[Convert]::ToBase64String($signature)} | ConvertTo-Json -Compress
               [IO.File]::WriteAllText((Join-Path $packages 'release.signed.json'),$envelope,[Text.UTF8Encoding]::new($false))
               Write-Host 'PASS: ephemeral rehearsal signature (never production trust).'
-            } finally {$key.Dispose()}
+            } finally {if($null -ne $key){$key.Dispose()}}
             if((Test-Path (Join-Path $env:LOCALAPPDATA 'ScenarioForge')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\ScenarioForge'))){throw 'Unexpected initial profile.'}
             $legacy=Join-Path $root 'legacy-setup.exe'
             Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/v0.7.24/ScenarioForge-Setup-0.7.24.exe' -OutFile $legacy
