@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     env:
-      SCENARIO_SHA: ${{ inputs.source_sha || 'd7b9dfd816747ab86886ffee8d7f1fdf5760aaf1' }}
+      SCENARIO_SHA: ${{ inputs.source_sha || '94665f36f97c8514c668dd3f87f5ac79e8d25fac' }}
       FORGE_SHA: 'c17e6709802c5c407b29c6f4ef3830996b8fd1ee'
     steps:
       - name: Verify exact main revision and required private inputs
@@ -54,6 +54,17 @@ jobs:
           foreach($name in @('artwork-v6.part1','artwork-v6.part2','release-public.der')){
             if(!(Test-Path -LiteralPath "scenario/release-inputs/$name" -PathType Leaf)){throw 'Required approved artwork or public key missing.'}
           }
+      - name: Parse production PowerShell scripts before compiling
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($script in @('scenario/tools/Build-NativeRelease.ps1','scenario/tools/Import-LauncherArtwork.ps1')){
+            $tokens=$null
+            $errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $script).Path,[ref]$tokens,[ref]$errors)
+            if($errors.Count -ne 0){throw ('PowerShell parser rejected '+$script+': '+(($errors | ForEach-Object {$_.Message}) -join '; '))}
+          }
+          Write-Host 'PASS: production PowerShell syntax.'
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
