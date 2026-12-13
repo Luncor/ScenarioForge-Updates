@@ -1,0 +1,86 @@
+name: Native WPF transition fixture
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/native-wpf-transition-check.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: native-wpf-transition-fixture
+  cancel-in-progress: false
+jobs:
+  fixture:
+    if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      SCENARIO_SHA: '025bc50ba6678fe13943513fd05b0b30c7680d40'
+    steps:
+      - name: Verify approved source
+        shell: pwsh
+        env:
+          SOURCE_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $headers=@{Authorization="Bearer $env:SOURCE_TOKEN";Accept='application/vnd.github+json'}
+          $branch=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/main' -Headers $headers
+          if($branch.commit.sha -cne $env:SCENARIO_SHA){throw 'Source revision mismatch.'}
+      - uses: actions/checkout@v5
+        with:
+          repository: Luncor/ScenarioForge
+          ref: ${{ env.SCENARIO_SHA }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          path: scenario
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Real installed WPF fixture and safe diagnostics
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $log=Join-Path $env:RUNNER_TEMP 'sf-fixture-private.log'
+          $setup=Join-Path $env:RUNNER_TEMP 'sf-wpf-024.exe'
+          $project='scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj'
+          $stage='build'
+          try {
+            if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Runner not approved.'}
+            dotnet build $project -c Release *> $log
+            if($LASTEXITCODE -ne 0){
+              Get-Content $log | ForEach-Object {if($_ -match '\berror\s+((?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5})\s*:'){Write-Host ('Compiler code: '+$Matches[1])}}
+              throw 'Fixture build failed.'
+            }
+            Write-Host 'PASS: fixture compile.'
+            $stage='initial-state'
+            if((Test-Path (Join-Path $env:LOCALAPPDATA 'ScenarioForge')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\ScenarioForge'))){throw 'Nonempty initial fixture state.'}
+            $stage='download'
+            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/v0.7.24/ScenarioForge-Setup-0.7.24.exe' -OutFile $setup
+            $stage='digest'
+            if((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant() -cne '20ae03b5471b358ec13ac8dc3d2766904239aee9a94ea881c9c85378f50c5559'){throw 'Setup digest mismatch.'}
+            Write-Host 'PASS: original setup downloaded and verified.'
+            $stage='install'
+            $p=Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+            Write-Host ('WPF setup exit code: '+$p.ExitCode)
+            if($p.ExitCode -ne 0){throw 'Setup failed.'}
+            $stage='fixture'
+            $env:SF_REAL_WPF_TRANSITION_FIXTURE='1'
+            dotnet run --no-build --project $project -c Release *> $log
+            $code=$LASTEXITCODE
+            Get-Content $log | ForEach-Object {
+              if($_ -match '^SF-WPF-FIXTURE (?:stage 0[1-6]: [a-zA-Z0-9 ]+|failure: (?:SFWPF[0-9]{2}|unclassified) [A-Za-z]+ 0x[0-9A-F]{8})$'){Write-Host $_}
+              if($_ -match '^PASS: authentic published WPF 0\.7\.24 installer recognized; bad archive refused; own Inno uninstaller removed app and preserved synthetic profile/world/archive\.$'){Write-Host $_}
+            }
+            if($code -ne 0){throw 'Fixture assertions failed.'}
+            Write-Host 'PASS: actual WPF fixture.'
+          } catch {
+            Write-Host ('FAIL: fixture stage '+$stage+'; type '+$_.Exception.GetType().Name)
+            throw 'Targeted fixture failed; see safe stage markers.'
+          } finally {
+            Remove-Item Env:SF_REAL_WPF_TRANSITION_FIXTURE -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $log,$setup -Force -ErrorAction SilentlyContinue
+          }
+      - name: Remove private source
+        if: always()
+        shell: pwsh
+        run: Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario') -Recurse -Force -ErrorAction SilentlyContinue
