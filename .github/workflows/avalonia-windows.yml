@@ -15,9 +15,10 @@ jobs:
     timeout-minutes: 30
     # User-requested portable test ZIP from the successfully validated revisions.
     env:
-      SCENARIO_SHA: 'b91c4c60030ec41bda9972a43f1b2350e76bc04d'
+      SCENARIO_SHA: 'ad7653c89b62dca84bb3b7148de5a8a558a4ceb1'
       FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
+      REQUEST_LAUNCHER_PREVIEW: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[launcher-preview-request]') }}
     steps:
       - name: Verify access to both approved private revisions
         shell: pwsh
@@ -261,6 +262,31 @@ jobs:
                 'Preview profile: %LOCALAPPDATA%\ScenarioForge-Avalonia-Test',
                 'Use copies of projects only. Do not invoke migration rehearsal for visual testing.') |
                 Set-Content -LiteralPath (Join-Path $package 'TEST-README.txt') -Encoding utf8
+              if ($env:REQUEST_LAUNCHER_PREVIEW -eq 'true') {
+                $preview = Join-Path $env:RUNNER_TEMP 'scenario-launcher-visual'
+                $launcherProject = 'scenario/src/ScenarioForge.Launcher/ScenarioForge.Launcher.csproj'
+                try {
+                  Invoke-PrivateDotnet -Label 'Isolated Launcher visual preview restore' -Arguments @('restore',$launcherProject,'-r','win-x64','-p:SelfContained=true','-p:ScenarioForgeLauncherVisualPreview=true','--configfile',$config)
+                  Invoke-PrivateDotnet -Label 'Isolated Launcher visual preview publish' -Arguments @('publish',$launcherProject,'--no-restore','-c','Release','-r','win-x64','--self-contained','true','-p:ScenarioForgeLauncherVisualPreview=true','-o',$preview)
+                  if (!(Test-Path (Join-Path $preview 'ScenarioForge.Launcher.exe'))) { throw 'Launcher preview executable missing.' }
+                  if (Test-Path (Join-Path $preview 'Artwork')) { throw 'Private artwork cannot be included in public preview artifact.' }
+                  $previewDelivery = Join-Path $package 'LauncherPreview'
+                  Get-ChildItem -LiteralPath $preview -Recurse -File | Where-Object {
+                    $_.Extension -notin @('.pdb','.cs','.csproj','.sln','.nupkg','.snupkg','.log','.binlog','.map','.pem','.pfx','.key') -and
+                    $_.Name -notmatch '^\.(git|env)'
+                  } | ForEach-Object {
+                    $relative = [System.IO.Path]::GetRelativePath($preview,$_.FullName)
+                    $target = Join-Path $previewDelivery $relative
+                    New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+                    Copy-Item -LiteralPath $_.FullName -Destination $target
+                  }
+                  @('Visual preview only. Production install, update and removal actions are disabled.',
+                    'Extract the separately provided approved artwork ZIP into this LauncherPreview directory.',
+                    'Do not remove WPF or migrate real user data for this preview.') |
+                    Set-Content -LiteralPath (Join-Path $previewDelivery 'VISUAL-README.txt') -Encoding utf8
+                  Write-Host 'PASS: isolated Launcher visual delivery (artwork excluded).'
+                } finally { Remove-Item -LiteralPath $preview -Recurse -Force -ErrorAction SilentlyContinue }
+              }
             }
           } finally {
             Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
