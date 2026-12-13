@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - run: python3 tools/native_release.py selftest
   plan:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[native-release]'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[native-release]') || contains(github.event.head_commit.message, '[native-release-check]'))
     needs: selftest
     runs-on: ubuntu-latest
     outputs:
@@ -28,6 +28,7 @@ jobs:
       version: ${{ steps.request.outputs.version }}
       run: ${{ steps.request.outputs.run }}
       artifact: ${{ steps.request.outputs.artifact }}
+      signing: ${{ steps.request.outputs.signing }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -41,7 +42,8 @@ jobs:
           import json, os, re, subprocess
           from pathlib import Path
           p=json.loads(Path('native-release-request.json').read_text())
-          assert set(p)=={'mode','source','forge','version','run'}
+          assert set(p)=={'mode','source','forge','version','run','signing'}
+          assert p['signing'] in ('local','ci')
           assert p['mode'] in ('build','existing')
           assert all(re.fullmatch('[0-9a-f]{40}',p[k]) for k in ('source','forge'))
           assert re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)',p['version'])
@@ -59,7 +61,7 @@ jobs:
           PY
   build:
     needs: plan
-    if: needs.plan.outputs.mode == 'build'
+    if: needs.plan.outputs.mode == 'build' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[native-release]'))
     uses: ./.github/workflows/native-production-package.yml
     with:
       source_sha: ${{ needs.plan.outputs.source }}
@@ -67,11 +69,10 @@ jobs:
     secrets:
       SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
       FORGE_SOURCE_READ_TOKEN: ${{ secrets.FORGE_SOURCE_READ_TOKEN }}
-  sign:
-    needs: [plan, build]
-    if: always() && needs.plan.result == 'success' && ((needs.plan.outputs.mode == 'existing' && needs.build.result == 'skipped') || needs.build.result == 'success')
+  verify-only:
+    needs: plan
+    if: needs.plan.outputs.mode == 'existing' && contains(github.event.head_commit.message, '[native-release-check]')
     runs-on: ubuntu-latest
-    environment: native-signing
     permissions:
       contents: read
       actions: read
@@ -85,7 +86,39 @@ jobs:
           run-id: ${{ needs.plan.outputs.run }}
           github-token: ${{ github.token }}
           path: unsigned
+      - name: Verify actual artifact without keys or publication
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          SOURCE: ${{ needs.plan.outputs.source }}
+          FORGE: ${{ needs.plan.outputs.forge }}
+        run: python3 tools/native_release.py check unsigned "$VERSION" "$SOURCE" "$FORGE" unused
+  sign:
+    needs: [plan, build]
+    if: always() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[native-release]')) && needs.plan.result == 'success' && ((needs.plan.outputs.mode == 'existing' && needs.build.result == 'skipped') || needs.build.result == 'success')
+    runs-on: ubuntu-latest
+    environment: ${{ needs.plan.outputs.signing == 'ci' && 'native-signing' || 'native-local-approval' }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.artifact }}
+          run-id: ${{ needs.plan.outputs.run }}
+          github-token: ${{ github.token }}
+          path: unsigned
+      - name: Verify existing owner signature
+        if: needs.plan.outputs.signing == 'local'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          SOURCE: ${{ needs.plan.outputs.source }}
+          FORGE: ${{ needs.plan.outputs.forge }}
+        run: python3 tools/native_release.py local unsigned "$VERSION" "$SOURCE" "$FORGE" signed/native-latest.signed.json
       - name: Sign exact verified packages
+        if: needs.plan.outputs.signing == 'ci'
         env:
           SF_SIGN_PFX_B64: ${{ secrets.NATIVE_SIGN_PFX_B64 }}
           SF_PFX_PASSWORD: ${{ secrets.NATIVE_SIGN_PFX_PASSWORD }}

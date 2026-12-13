@@ -259,7 +259,17 @@ def main():
     action=sys.argv[1]
     if action=="selftest": selftest();return
     folder=pathlib.Path(sys.argv[2]); expected=tuple(sys.argv[3:6]); envelope=pathlib.Path(sys.argv[6])
-    if action=="sign":
+    if action=="check":
+        check_packages(folder,expected)
+        print("PASS: actual unsigned package inventory, ZIP CRC, SHA-256 and source pins verified.")
+    elif action=="local":
+        payload,_,_=check_packages(folder,expected)
+        approval=pathlib.Path("native-release-approval.json").read_bytes()
+        require(verify(approval)==payload,"Local signature does not match exact build")
+        envelope.parent.mkdir(parents=True,exist_ok=True)
+        envelope.write_bytes(approval)
+        print("PASS: owner-signed manifest verified against exact build.")
+    elif action=="sign":
         payload,_,_=check_packages(folder,expected)
         pfx=os.environ.pop("SF_SIGN_PFX_B64","")
         password=os.environ.get("SF_PFX_PASSWORD")
@@ -267,7 +277,9 @@ def main():
         # Private key only in this step/runner; no stdout, no artifact, no source checkout.
         env=os.environ.copy()
         try:
-            pem=openssl(["pkcs12","-in","/dev/stdin","-nocerts","-nodes","-passin","env:SF_PFX_PASSWORD"],unb64(pfx),env=env)
+            args=["pkcs12","-in","/dev/stdin","-nocerts","-nodes","-passin","env:SF_PFX_PASSWORD"]
+            try: pem=openssl(args,unb64(pfx),env=env)
+            except ValueError: pem=openssl([*args,"-legacy"],unb64(pfx),env=env)
         finally: os.environ.pop("SF_PFX_PASSWORD",None)
         key=openssl(["pkey"],pem)
         envelope.parent.mkdir(parents=True,exist_ok=True)
