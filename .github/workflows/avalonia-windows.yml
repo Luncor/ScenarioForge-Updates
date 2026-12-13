@@ -15,8 +15,8 @@ jobs:
     timeout-minutes: 30
     # User-requested portable test ZIP from the successfully validated revisions.
     env:
-      SCENARIO_SHA: 'c887d6d737f4ff337581af1ad891ffe5488fa1ac'
-      FORGE_SHA: '03f21aef625bd081370fe9e94a501d68af659020'
+      SCENARIO_SHA: '98be9d758326c49709557e02cd905784e181aa1c'
+      FORGE_SHA: 'a3d3724c6385506601bb8b2eea74d6ed19b46d44'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
       REQUEST_LAUNCHER_PREVIEW: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[launcher-preview-request]') }}
     steps:
