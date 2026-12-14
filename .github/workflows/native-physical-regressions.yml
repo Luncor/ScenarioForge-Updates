@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # App integration validation only; no standalone editor suite or publication.
     env:
-      SCENARIO_SHA: 'ce8bf82d0a9ae07208041827c7539aa222b401ba'
+      SCENARIO_SHA: '12705d7048ff08b8e903dbf718a20db678611a37'
       FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
     steps:
       - name: Verify access to both approved private revisions
@@ -39,7 +39,7 @@ jobs:
             if ($revision.commit.sha -ne $Sha) { throw "Pinned revision differs from the approved $Repo branch head." }
             Write-Host "PASS: $Repo source revision."
           }
-          Verify-Revision 'ScenarioForge' 'fix/0.8.4-physical-regressions' $env:SCENARIO_SHA $env:SCENARIO_TOKEN
+          Verify-Revision 'ScenarioForge' 'fix/0.8.5-updater-handoff' $env:SCENARIO_SHA $env:SCENARIO_TOKEN
           Verify-Revision 'ForgeRichEditor' 'fix/viewport-image-fit' $env:FORGE_SHA $env:FORGE_TOKEN
       - name: Checkout approved private Scenario Forge source
         uses: actions/checkout@v5
@@ -103,6 +103,7 @@ jobs:
           try {
             try {
               Invoke-PrivateDotnet -Label 'Native Installer source build' -Arguments @('build','scenario/src/ScenarioForge.Launcher/ScenarioForge.Launcher.csproj','-c','Release')
+              Invoke-PrivateDotnet -Label 'Launcher transaction and recovery checks' -Arguments @('run','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
             } catch {
               $failures.Add('Installer build')
             }
@@ -135,7 +136,7 @@ jobs:
             Invoke-PrivateDotnet -Label 'Native app test restore' -Arguments @('restore',$testProject,'-p:ScenarioForgeTestBuild=true','--configfile',$config)
             Invoke-PrivateDotnet -Label 'Native app and regression test build' -Arguments @('build',$testProject,'--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true')
             $groups=@(
-              @{Name='Lore and surface behavior';Render='0';File='behavior.trx';Filter='FullyQualifiedName~LoreCardListChecks|FullyQualifiedName~LoreGalleryChecks|FullyQualifiedName~PanelSurfaceChecks|FullyQualifiedName~RecentUniverseViewChecks|FullyQualifiedName~LoreProfileArtworkChecks|FullyQualifiedName~WorkspaceColumnRimChecks|FullyQualifiedName~ProjectRootPreferenceChecks'},
+              @{Name='Lore and surface behavior';Render='0';File='behavior.trx';Filter='FullyQualifiedName~LoreCardListChecks|FullyQualifiedName~LoreGalleryChecks|FullyQualifiedName~PanelSurfaceChecks|FullyQualifiedName~RecentUniverseViewChecks|FullyQualifiedName~LoreProfileArtworkChecks|FullyQualifiedName~WorkspaceColumnRimChecks|FullyQualifiedName~ProjectRootPreferenceChecks|FullyQualifiedName~ProfileRelocationChecks|FullyQualifiedName~MigrationApprovalSessionSeparatesReviewArchiveCleanupAndActivation|FullyQualifiedName~NativeBuildAndSharedServicePathsUseTheSameIsolatedProfile|FullyQualifiedName~SettingsControlChecks|FullyQualifiedName~MigrationWorkerChecks'},
               @{Name='Real raster thumbnail, material and viewport checks';Render='1';File='physical.trx';Filter='FullyQualifiedName~ThumbnailCacheChecks|FullyQualifiedName~PhysicalSurfaceChecks|FullyQualifiedName~PhysicalViewportChecks|FullyQualifiedName~GalleryImageRouteChecks|FullyQualifiedName~RealImageThumbnailLoadsAndPointerOpensTheExactGroup|FullyQualifiedName~GalleryArrangesSixActualCardsAtDesktopViewport'}
             )
             foreach($group in $groups) {
@@ -174,7 +175,7 @@ jobs:
               if($rows.Count -ne 8){$failures.Add('Incomplete UHD diagnostic coverage')}
             }else{$failures.Add('Missing UHD diagnostic coverage')}
             if($failures.Count -gt 0){throw ('App validation failed: '+($failures -join '; '))}
-            Write-Host 'PASS: app-only physical regression batch; no release.'
+            Write-Host 'PASS: 0.8.5 profile relocation, updater and physical regression batch; no release.'
           }finally{
             Remove-Item -LiteralPath $log,$metrics -Recurse -Force -ErrorAction SilentlyContinue
           }
