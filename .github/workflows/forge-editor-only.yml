@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     env:
-      FORGE_SHA: '3fe2f313b755aa674d9a144439b576937c76c7f7'
+      FORGE_SHA: '4451838ec2b56a11b11a6812c24e77bccd82c3d1'
       FORGE_BACKGROUND_RASTER_STRESS: '1'
       FORGE_NOVEL_PROBE: '1'
     steps:
@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: Luncor/ForgeRichEditor
-          ref: 'bcaf18e907b35ec07da6c389b6fdb178f1d57392'
+          ref: 'fb20f7c9db2c234b71ec27ae3ea90dedbe19ad1d'
           token: ${{ secrets.FORGE_SOURCE_READ_TOKEN }}
           path: reference
           persist-credentials: false
@@ -43,20 +43,29 @@ jobs:
         run: |
           $log = Join-Path $env:RUNNER_TEMP 'pair.log'
           $project = 'upstream/tests/AvaloniaRichEditor.Tests.Render/AvaloniaRichEditor.Tests.Render.csproj'
+          $probe = 'upstream/tests/AvaloniaRichEditor.Tests.Render/ForgePairedNovel.cs'
+          Copy-Item "forge/$probe" "reference/$probe"
+          function Show-NumericFailure {
+            foreach ($line in Get-Content $log) {
+              if ($line -match '\((\d+),(\d+)\): error (CS\d+)') { Write-Host "Compiler $($Matches[3]) line $($Matches[1])" }
+              if ($line -match 'ForgePairedNovel.cs:line (\d+)') { Write-Host "Probe line $($Matches[1])" }
+              if ($line -match '(Assert\.\w+|\w+Exception)\b') { Write-Host "Diagnostic $($Matches[1])" }
+            }
+          }
           foreach ($side in 'reference','forge') {
             dotnet build "$side/$project" -c Release *> $log
-            if ($LASTEXITCODE) { throw "Build failed for $side" }
+            if ($LASTEXITCODE) { Show-NumericFailure; throw "Build failed for $side" }
           }
           dotnet build-server shutdown *> $log
           foreach ($side in 'reference','forge','forge','reference','forge','reference','reference','forge') {
-            dotnet test "$side/$project" -c Release --no-build --filter 'FullyQualifiedName~ForgeNovelChecks.ContinuousNovel' --logger 'console;verbosity=detailed' *> $log
-            if ($LASTEXITCODE) { throw "Probe failed for $side" }
+            dotnet test "$side/$project" -c Release --no-build --filter 'FullyQualifiedName~ForgePairedNovel.CompareNovel' --logger 'console;verbosity=detailed' *> $log
+            if ($LASTEXITCODE) { Show-NumericFailure; throw "Probe failed for $side" }
             $count = 0
             foreach ($line in Get-Content $log) {
               if ($line -match 'NOVEL_RASTER (\{.+\})$') {
                 $d = $Matches[1] | ConvertFrom-Json
                 if ($d.words -eq 300000) {
-                  $v = @($d.openMs,$d.insertFrameMs.p50,$d.insertFrameMs.p95,$d.insertFrameMs.p99,$d.jumpFrameMs.p50,$d.jumpFrameMs.p95,$d.jumpFrameMs.p99,($d.processPeakBytes/1MB)) | ForEach-Object { [math]::Round([double]$_,2) }
+                  $v = @($d.openMs,$d.insertFrameMs.p50,$d.insertFrameMs.p95,$d.insertFrameMs.p99,$d.jumpFrameMs.p50,$d.jumpFrameMs.p95,$d.jumpFrameMs.p99,($d.processPeakBytes/1MB),$d.keyFrameMs.p50,$d.keyFrameMs.p95,($d.allocated/1MB)) | ForEach-Object { [math]::Round([double]$_,2) }
                   Write-Host "PAIR $side $($v -join ' ')"
                   $count++
                 }
