@@ -116,12 +116,15 @@ def validate_payload(payload, expected=None):
 def filenames(v):
     return f"ScenarioForge-Native-{v}-win-x64.zip",f"ScenarioForge-Installer-{v}-win-x64.zip"
 
-def check_packages(folder, expected):
+def check_packages(folder, expected, checksum_channel=False):
     payload=(folder/"release-payload.json").read_bytes()
     p=validate_payload(payload,expected); v=p["release"]["version"]
-    require((folder/"release-public.der").read_bytes()==PUBLIC_KEY,"Artifact key does not match pinned publisher key")
     names=filenames(v)
-    require(set(x.name for x in folder.iterdir())==set((*names,"release-payload.json","release-public.der")),"Unexpected unsigned artifact inventory")
+    required=set((*names,"release-payload.json"))
+    if not checksum_channel:
+        require((folder/"release-public.der").read_bytes()==PUBLIC_KEY,"Artifact key does not match pinned publisher key")
+        required.add("release-public.der")
+    require(set(x.name for x in folder.iterdir())==required,"Unexpected production artifact inventory")
     for name,meta,entry in zip(names,(p["release"],p["installer"]),("ScenarioForge.exe","ScenarioForge.Launcher.exe")):
         f=folder/name
         require(f.is_file() and not f.is_symlink() and f.stat().st_size==meta["packageBytes"] and hash_file(f)==meta["sha256"].lower(),"Package hash or size mismatch")
@@ -278,6 +281,55 @@ def publish(folder,expected,envelope):
     require(not latest["tag_name"].startswith("native-"),"Legacy latest release was displaced")
     print("PASS: versioned native packages and signed stable feed verified. WPF latest untouched.")
 
+def publish_checksums(folder, expected):
+    # Separate explicit channel; never touch the existing signed feed or WPF latest.
+    payload,p,names=check_packages(folder,expected,checksum_channel=True)
+    v=p["release"]["version"]
+    require(version(v)>=version("0.8.2"),"Checksum channel starts at 0.8.2")
+    tag="native-v"+v
+    feed_tag="native-checksum-stable"
+    manifest_name="native-latest.checksums.json"
+    stable=find_release(feed_tag)
+    prior=None
+    if stable and manifest_name in assets(stable):
+        with tempfile.TemporaryDirectory(prefix="sf-checksum-prior-") as d:
+            prior=validate_payload(download_asset(stable,manifest_name,pathlib.Path(d)).read_bytes())
+        require(version(v)>=version(prior["release"]["version"]),"Checksum feed downgrade refused")
+        if v==prior["release"]["version"]: require(prior==p,"Same version differs")
+        before=prior["release"]["components"];after=p["release"]["components"]
+        if before["editorVersion"]==after["editorVersion"]:
+            require(before["editorSourceRevision"]==after["editorSourceRevision"],"Editor revision changed without version bump")
+    with tempfile.TemporaryDirectory(prefix="sf-checksum-publish-") as d:
+        manifest=pathlib.Path(d)/manifest_name
+        manifest.write_bytes(payload)
+        r=find_release(tag) or create_draft(tag,"Scenario Forge "+v+" — Native Edition",p["release"]["releaseNotes"])
+        require("native-latest.signed.json" not in assets(r),"Refuse to replace signed version")
+        for name in names: ensure_asset(r,folder/name)
+        ensure_asset(r,manifest)
+        r=publish_draft(r)
+        for name in names: check_remote(r,folder/name)
+        check_remote(r,manifest)
+        stable=stable or create_draft(feed_tag,"Scenario Forge Native automatic update channel","GitHub HTTPS release metadata and SHA-256 package verification. Independent signature not required on this channel.")
+        current=assets(stable).get(manifest_name)
+        if current and prior==p:
+            check_remote(stable,manifest)
+        elif current:
+            require(prior is not None,"Unverified previous feed")
+            backup="native-previous-"+prior["release"]["version"]+".checksums.json"
+            require(backup not in assets(stable),"Previous feed backup name exists; inspect before retry")
+            endpoint=f"repos/{REPO}/releases/assets/{current['id']}"
+            api(endpoint,"PATCH",{"name":backup})
+            try: ensure_asset(stable,manifest)
+            except Exception:
+                if manifest_name not in assets(stable): api(endpoint,"PATCH",{"name":manifest_name})
+                raise
+        else: ensure_asset(stable,manifest)
+        stable=publish_draft(stable)
+        check_remote(stable,manifest)
+    latest=api(f"repos/{REPO}/releases/latest")
+    require(not latest["tag_name"].startswith("native-"),"Legacy latest release displaced")
+    print("PASS: automatic native package publication and checksum feed verified; signed and WPF feeds untouched.")
+
 def selftest():
     key=openssl(["genpkey","-algorithm","EC","-pkeyopt","ec_paramgen_curve:prime256v1"])
     pub=openssl(["pkey","-pubout","-outform","DER"],key)
@@ -325,6 +377,7 @@ def main():
         envelope.write_bytes(sign(payload,key))
         print("PASS: exact package inventory and publisher signature verified.")
     elif action=="publish": publish(folder,expected,envelope)
+    elif action=="publish-checksums": publish_checksums(folder,expected)
     else: raise ValueError("Unknown action")
 
 if __name__=="__main__":
