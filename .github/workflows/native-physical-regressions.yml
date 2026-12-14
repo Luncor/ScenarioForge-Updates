@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # App integration validation only; no standalone editor suite or publication.
     env:
-      SCENARIO_SHA: '0aa325742c8e4049456f2ab69899bd288dd5b459'
+      SCENARIO_SHA: '4f284dac860a5d7b809cc3dd14925240ad599106'
       FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
     steps:
       - name: Verify access to both approved private revisions
@@ -111,6 +111,17 @@ jobs:
               Invoke-PrivateDotnet -Label 'Native storage and preference compatibility checks' -Arguments @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
             } catch {
               $failures.Add('Native storage checks')
+              # Console storage checks have no TRX. Report only exception type and
+              # redacted stack identifiers, never private source, paths or raw output.
+              foreach($line in (Get-Content -LiteralPath $log)){
+                if($line -match '^\s*(?:Unhandled exception\.\s*)?(System\.(?:[A-Za-z]+\.)*[A-Za-z]+Exception)\s*:'){
+                  Write-Host ("Storage failure category: "+$Matches[1])
+                }
+                if($line -match '^\s*at\s+([\w.<>+|$]+)\([^\r\n]*?\)\s+in\s+[^\r\n]+:line\s+(\d+)'){
+                  $symbol=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($Matches[1])))
+                  Write-Host ("Storage failure frame: "+$symbol+" line "+$Matches[2])
+                }
+              }
             }
             foreach ($project in @('forge/src/ForgeRichEditor.Core/ForgeRichEditor.Core.csproj','forge/upstream/src/AvaloniaRichEditor/AvaloniaRichEditor.csproj','forge/src/ForgeRichEditor.Avalonia/ForgeRichEditor.Avalonia.csproj')) {
               Invoke-PrivateDotnet -Label 'Approved editor dependency package' -Arguments @('pack',$project,'-c','Release','-o',$feed,'-p:ForgeIntegrationPack=true')
