@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # User-requested portable test ZIP from the successfully validated revisions.
     env:
-      SCENARIO_SHA: '4b78cd1f9021a626d968ebe1949c01e62c230514'
+      SCENARIO_SHA: '58627c8cdd26d163aeecd29582cb93121b70e2d9'
       FORGE_SHA: '88db05c2e15b4cbc0983a7688ff1aa1c05702c05'
       FORGE_LARGE_DOCUMENT_MIB: '1120'
       FORGE_BACKGROUND_RASTER_STRESS: '1'
