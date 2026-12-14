@@ -1,0 +1,57 @@
+name: Forge editor standalone checks
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/forge-editor-only.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  editor:
+    if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      FORGE_SHA: '9cee7187bc6963793fa4560aeff78c2665066c44'
+      FORGE_BACKGROUND_RASTER_STRESS: '1'
+      FORGE_NOVEL_PROBE: '1'
+    steps:
+      - name: Checkout approved private Forge editor source
+        uses: actions/checkout@v5
+        with:
+          repository: Luncor/ForgeRichEditor
+          ref: ${{ env.FORGE_SHA }}
+          token: ${{ secrets.FORGE_SOURCE_READ_TOKEN }}
+          path: forge
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run isolated raster and dependency checks
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'editor.log'
+          $project = 'forge/upstream/tests/AvaloniaRichEditor.Tests.Render/AvaloniaRichEditor.Tests.Render.csproj'
+          dotnet test $project -c Release --filter 'FullyQualifiedName~ForgeNovelChecks|FullyQualifiedName~ForgeBackgroundImageChecks' --logger 'console;verbosity=detailed' *> $log
+          $code = $LASTEXITCODE
+          $rows = 0
+          foreach ($line in Get-Content $log) {
+            if ($line -match '(NOVEL_RASTER|BACKGROUND_RASTER) (\{.+\})$') {
+              $kind = $Matches[1]
+              $data = $Matches[2] | ConvertFrom-Json
+              if ($kind -eq 'NOVEL_RASTER') {
+                Write-Host ("words={0} open={1:F1} insert50/95/99={2:F1}/{3:F1}/{4:F1} jump50/95/99={5:F1}/{6:F1}/{7:F1} peakMiB={8:F1}" -f [int]$data.words,[double]$data.openMs,[double]$data.insertFrameMs.p50,[double]$data.insertFrameMs.p95,[double]$data.insertFrameMs.p99,[double]$data.jumpFrameMs.p50,[double]$data.jumpFrameMs.p95,[double]$data.jumpFrameMs.p99,($data.processPeakBytes/1MB))
+              } else {
+                Write-Host ("images={0} baseline={1:F1} first={2:F1} p95={3:F1} max={4:F1}" -f [int]$data.count,[double]$data.baselineFirstMs,[double]$data.firstMs,[double]$data.p95FrameMs,[double]$data.maxFrameMs)
+              }
+              $rows++
+            } elseif ($line -match '\((\d+),(\d+)\): error (CS\d+)') {
+              Write-Host "Compiler $($Matches[3]) line $($Matches[1]) column $($Matches[2])"
+            } elseif ($line -match 'error ((?:NU|MSB|NETSDK)\d+)|([A-Za-z]+Exception)\b|Assert\.([A-Za-z]+)\(') {
+              Write-Host "Diagnostic $($Matches[0])"
+            } elseif ($line -match '(ForgeNovelChecks|ForgeBackgroundImageChecks)\.(\w+) \[FAIL\]') {
+              Write-Host "Failed $($Matches[2])"
+            }
+          }
+          Remove-Item $log
+          if ($code -ne 0 -or $rows -ne 3) { throw "Editor checks incomplete: exit $code, metric rows $rows" }
