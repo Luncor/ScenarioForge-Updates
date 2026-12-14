@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     env:
-      FORGE_SHA: '9cee7187bc6963793fa4560aeff78c2665066c44'
+      FORGE_SHA: 'fb772d9cf50c10635001affed30c91a29c861684'
       FORGE_BACKGROUND_RASTER_STRESS: '1'
       FORGE_NOVEL_PROBE: '1'
     steps:
@@ -49,6 +49,8 @@ jobs:
               Write-Host "Compiler $($Matches[3]) line $($Matches[1]) column $($Matches[2])"
             } elseif ($line -match 'error ((?:NU|MSB|NETSDK)\d+)|([A-Za-z]+Exception)\b|Assert\.([A-Za-z]+)\(') {
               Write-Host "Diagnostic $($Matches[0])"
+            } elseif ($line -match 'ForgeNovelChecks.cs:line (\d+)') {
+              Write-Host "Probe line $($Matches[1])"
             } elseif ($line -match '(ForgeNovelChecks|ForgeBackgroundImageChecks)\.(\w+) \[FAIL\]') {
               Write-Host "Failed $($Matches[2])"
             }
