@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '77c528407080ecc4032dcdd51b2be0c980d9399e'
+      SCENARIO_SHA: '12c26cb4160fba2b57c5c602a681317f65f5770d'
       FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
     steps:
       - name: Verify exact approved candidate revision and required private inputs
@@ -105,7 +105,17 @@ jobs:
             # Tiptap backup retirement. Validate the final pinned revision here,
             # in the same package job, instead of starting a separate CI cycle.
             dotnet run --project scenario/tests/ScenarioForge.NativeStorageChecks -c Release *> $log
-            if($LASTEXITCODE -ne 0){throw 'Final storage and historical backup retirement checks failed.'}
+            if($LASTEXITCODE -ne 0){
+              foreach($line in (Get-Content -LiteralPath $log)){
+                if($line -match '\berror\s+((?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5})\s*:'){Write-Host ("Storage build diagnostic: "+$Matches[1])}
+                if($line -match '^\s*(?:Unhandled exception\.\s*)?(System\.(?:[A-Za-z]+\.)*[A-Za-z]+Exception)\s*:'){Write-Host ("Storage failure category: "+$Matches[1])}
+                if($line -match '^\s*at\s+([\w.<>+|$]+)\([^\r\n]*?\)\s+in\s+[^\r\n]+:line\s+(\d+)'){
+                  $symbol=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($Matches[1])))
+                  Write-Host ("Storage failure frame: "+$symbol+" line "+$Matches[2])
+                }
+              }
+              throw 'Final storage and historical backup retirement checks failed.'
+            }
             Write-Host 'PASS: final storage and historical backup retirement checks.'
             $testProject='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
             dotnet restore $testProject -p:ScenarioForgeTestBuild=true --configfile $config *> $log
@@ -162,4 +172,4 @@ jobs:
       - name: Verify exact packages and publish automatic channel
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/native_release.py publish-checksums delivery 0.8.5 77c528407080ecc4032dcdd51b2be0c980d9399e a4edc31e1b094f17bf85ff9d182fb4619930392f unused
+        run: python3 tools/native_release.py publish-checksums delivery 0.8.5 12c26cb4160fba2b57c5c602a681317f65f5770d a4edc31e1b094f17bf85ff9d182fb4619930392f unused
