@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     env:
-      FORGE_SHA: '384be95c4b9f340687853e3aff19b0041424f700'
+      FORGE_SHA: '75e54f589d9f623c9585652657e924553786d323'
       FORGE_BACKGROUND_RASTER_STRESS: '1'
       FORGE_NOVEL_PROBE: '1'
     steps:
