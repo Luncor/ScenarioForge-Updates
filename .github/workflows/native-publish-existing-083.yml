@@ -1,0 +1,67 @@
+name: Publish verified native 0.8.3 artifact
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/native-publish-existing-083.yml']
+permissions:
+  contents: read
+concurrency:
+  group: native-automatic-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish-verified-083]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: '49226706067'
+      ARTIFACT_ID: '16723019118'
+      ARTIFACT_SHA: 'ff84387aef9c339719588d896938660ec1bd4cd303db4fe443747c5ff914f4ab'
+      SOURCE_SHA: '0a102cf21b4ec6d6474a73fa64881d4a415049de'
+      EDITOR_SHA: '88db05c2e15b4cbc0983a7688ff1aa1c05702c05'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify successful production run and exact unexpired artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess
+          repo = "repos/Luncor/ScenarioForge-Updates"
+          def api(path):
+              return json.loads(subprocess.check_output(["gh","api",repo+path]))
+          run = api("/actions/runs/"+os.environ["RUN_ID"])
+          assert run["conclusion"] == "success" and run["status"] == "completed"
+          assert run["head_branch"] == "main" and run["event"] == "push"
+          assert run["head_sha"] == "ac8fb1e65c3f17d6befde9dd99e73c3f6beeacf9"
+          assert run["path"] == ".github/workflows/native-automatic-release.yml"
+          jobs = api("/actions/runs/"+os.environ["RUN_ID"]+"/jobs")["jobs"]
+          package = [j for j in jobs if j["name"] == "package"]
+          assert len(package) == 1 and package[0]["id"] == 151440734836 and package[0]["conclusion"] == "success"
+          names = {s["name"]:s["conclusion"] for s in package[0]["steps"]}
+          assert names["Rehearse actual WPF migration, then build release without test entry"] == "success"
+          assert names["Upload only normal checksum-channel production packages"] == "success"
+          artifacts = api("/actions/runs/"+os.environ["RUN_ID"]+"/artifacts")["artifacts"]
+          selected = [a for a in artifacts if a["id"] == int(os.environ["ARTIFACT_ID"])]
+          assert len(selected) == 1
+          a = selected[0]
+          assert a["name"] == "ScenarioForge-native-checksum-production" and not a["expired"]
+          assert a["size_in_bytes"] == 536040882 and a["digest"] == "sha256:"+os.environ["ARTIFACT_SHA"]
+          print("PASS: exact successful recovery rehearsal and approved production artifact.")
+          PY
+      - name: Download existing bytes and verify outer SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" "https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/artifacts/$ARTIFACT_ID/zip" --output "$RUNNER_TEMP/approved.zip"
+          echo "$ARTIFACT_SHA  $RUNNER_TEMP/approved.zip" | sha256sum --check --strict
+          python3 -m zipfile -e "$RUNNER_TEMP/approved.zip" delivery
+      - name: Verify internal package inventory and publish existing bytes
+        shell: bash
+        run: python3 tools/native_release.py publish-checksums delivery 0.8.3 "$SOURCE_SHA" "$EDITOR_SHA" unused
