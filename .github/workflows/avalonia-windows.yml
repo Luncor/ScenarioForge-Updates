@@ -15,8 +15,9 @@ jobs:
     timeout-minutes: 30
     # User-requested portable test ZIP from the successfully validated revisions.
     env:
-      SCENARIO_SHA: 'c2a6b77e3b9a50cd23d744f5f16255b0fa20ac2a'
-      FORGE_SHA: 'c17e6709802c5c407b29c6f4ef3830996b8fd1ee'
+      SCENARIO_SHA: '2327b1679a7d41d5b34f99135d1588765fbf015a'
+      FORGE_SHA: '2695e39a286b0755f0ec20126e99e9b8ba511a1e'
+      FORGE_LARGE_DOCUMENT_MIB: '1120'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
       REQUEST_LAUNCHER_PREVIEW: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[launcher-preview-request]') }}
     steps:
@@ -32,7 +33,7 @@ jobs:
             if ($Sha -notmatch '^[a-f0-9]{40}$') { throw "Invalid pinned revision for $Repo." }
             try {
               $headers = @{ Authorization = "Bearer $Token"; Accept = 'application/vnd.github+json' }
-              $revision = Invoke-RestMethod -Uri "https://api.github.com/repos/Luncor/$Repo/branches/$Branch" -Headers $headers
+              $revision = Invoke-RestMethod -Uri "https://api.github.com/repos/Luncor/$Repo/branches/$([Uri]::EscapeDataString($Branch))" -Headers $headers
             } catch {
               $status = $_.Exception.Response.StatusCode
               if ($null -ne $status) { throw "Read access to $Repo failed (HTTP $([int]$status))." }
@@ -41,8 +42,8 @@ jobs:
             if ($revision.commit.sha -ne $Sha) { throw "Pinned revision differs from the approved $Repo branch head." }
             Write-Host "PASS: $Repo source revision."
           }
-          Verify-Revision 'ScenarioForge' 'main' $env:SCENARIO_SHA $env:SCENARIO_TOKEN
-          Verify-Revision 'ForgeRichEditor' 'development' $env:FORGE_SHA $env:FORGE_TOKEN
+          Verify-Revision 'ScenarioForge' 'fix/0.8.2-migration-diagnostics' $env:SCENARIO_SHA $env:SCENARIO_TOKEN
+          Verify-Revision 'ForgeRichEditor' 'fix/large-document-package' $env:FORGE_SHA $env:FORGE_TOKEN
       - name: Checkout approved private Scenario Forge source
         uses: actions/checkout@v5
         with:
@@ -180,7 +181,7 @@ jobs:
               Write-Host 'FAIL: dedicated migration worker build and isolation (private diagnostic details).'
             }
             try {
-              Invoke-PrivateDotnet -Label 'Detached editor reading snapshot checks' -Arguments @('test','forge/tests/ForgeRichEditor.IntegrationTests/ForgeRichEditor.IntegrationTests.csproj','-c','Release','--filter','FullyQualifiedName~SnapshotSafetyTests')
+              Invoke-PrivateDotnet -Label 'Detached editor reading snapshot checks' -Arguments @('test','forge/tests/ForgeRichEditor.IntegrationTests/ForgeRichEditor.IntegrationTests.csproj','-c','Release','--filter','FullyQualifiedName~SnapshotSafetyTests|FullyQualifiedName~FileBackedImageSourceTests')
             } catch {
               $validationFailures.Add('Detached editor reading snapshot checks')
               Write-Host 'FAIL: detached editor reading snapshot checks (private diagnostic details).'
