@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # App integration validation only; no standalone editor suite or publication.
     env:
-      SCENARIO_SHA: '12705d7048ff08b8e903dbf718a20db678611a37'
+      SCENARIO_SHA: '2b63ce735a74c177130cb77a674cfe8655bb2924'
       FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
     steps:
       - name: Verify access to both approved private revisions
