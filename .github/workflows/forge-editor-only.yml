@@ -75,6 +75,66 @@ jobs:
           }
           Remove-Item $log
       - name: Checkout reference editor
+        if: contains(github.event.head_commit.message, '[mixed-history]')
+        uses: actions/checkout@v5
+        with:
+          repository: Luncor/ForgeRichEditor
+          ref: 'fab647c2d1fff71a6a2d1e87457d4aea2f12f02c'
+          token: ${{ secrets.FORGE_SOURCE_READ_TOKEN }}
+          path: reference
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Compare mixed formatting before and after compact history
+        if: contains(github.event.head_commit.message, '[mixed-history]')
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'pair.log'
+          $project = 'upstream/tests/AvaloniaRichEditor.Tests.Render/AvaloniaRichEditor.Tests.Render.csproj'
+          $probe = 'upstream/tests/AvaloniaRichEditor.Tests.Render/ForgePairedNovel.cs'
+          # Replace only the synthetic paragraph generator in both disposable test checkouts.
+          $inputText = Get-Content "forge/$probe" -Raw
+          $pattern = '(?m)^ +doc\.Blocks\.Add\(new Paragraph .*?$'
+          if ([regex]::Matches($inputText,$pattern).Count -ne 1) { throw 'Fixture shape changed' }
+          $fixture = @'
+                              doc.Blocks.Add(new Paragraph { Inlines = {
+                                  new Run { Text = line + " " + line + " " },
+                                  new Run { Text = line + " ", FontWeight = Avalonia.Media.FontWeight.Bold },
+                                  new Run { Text = line + " ", FontStyle = Avalonia.Media.FontStyle.Italic, Foreground = Avalonia.Media.Brushes.Crimson },
+                                  new Run { Text = line + " " + line }
+                              } });
+          '@
+          $test = [regex]::Replace($inputText,$pattern,$fixture)
+          foreach ($side in 'reference','forge') { Set-Content "$side/$probe" -Value $test -Encoding utf8 }
+          function Show-NumericFailure {
+            foreach ($line in Get-Content $log) {
+              if ($line -match '\((\d+),(\d+)\): error (CS\d+)') { Write-Host "Compiler $($Matches[3]) line $($Matches[1])" }
+              if ($line -match 'ForgePairedNovel.cs:line (\d+)') { Write-Host "Probe line $($Matches[1])" }
+              if ($line -match '(Assert\.\w+|\w+Exception)\b') { Write-Host "Diagnostic $($Matches[1])" }
+            }
+          }
+          foreach ($side in 'reference','forge') {
+            dotnet build "$side/$project" -c Release *> $log
+            if ($LASTEXITCODE) { Show-NumericFailure; throw "Build failed for $side" }
+          }
+          dotnet build-server shutdown *> $log
+          foreach ($side in 'reference','forge','forge','reference','forge','reference','reference','forge') {
+            dotnet test "$side/$project" -c Release --no-build --filter 'FullyQualifiedName~ForgePairedNovel.CompareNovel' --logger 'console;verbosity=detailed' *> $log
+            if ($LASTEXITCODE) { Show-NumericFailure; throw "Probe failed for $side" }
+            $count = 0
+            foreach ($line in Get-Content $log) {
+              if ($line -match 'NOVEL_RASTER (\{.+\})$') {
+                $d = $Matches[1] | ConvertFrom-Json
+                if ($d.words -eq 300000) {
+                  $v = @($d.openMs,$d.insertFrameMs.p50,$d.insertFrameMs.p95,$d.insertFrameMs.p99,$d.jumpFrameMs.p50,$d.jumpFrameMs.p95,$d.jumpFrameMs.p99,($d.processPeakBytes/1MB),$d.keyFrameMs.p50,$d.keyFrameMs.p95,($d.allocated/1MB)) | ForEach-Object { [math]::Round([double]$_,2) }
+                  Write-Host "MIXED_PAIR $side $($v -join ' ')"
+                  $count++
+                }
+              }
+            }
+            if ($count -ne 1) { throw "Missing pair result" }
+          }
+          Remove-Item $log
+      - name: Checkout reference editor
         if: contains(github.event.head_commit.message, '[scroll4k]')
         uses: actions/checkout@v5
         with:
