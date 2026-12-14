@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # App integration validation only; no standalone editor suite or publication.
     env:
-      SCENARIO_SHA: '2b63ce735a74c177130cb77a674cfe8655bb2924'
+      SCENARIO_SHA: '0aa325742c8e4049456f2ab69899bd288dd5b459'
       FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
     steps:
       - name: Verify access to both approved private revisions
@@ -162,6 +162,19 @@ jobs:
                     Write-Host ("Failed test fingerprint: "+$digest)
                     $message=$failed.SelectSingleNode(".//*[local-name()='ErrorInfo']/*[local-name()='Message']")
                     if($message){foreach($marker in [regex]::Matches([string]$message.InnerText,'\bSFPH0[1-4]\b')){Write-Host ("Physical check: "+$marker.Value)}}
+                    if($message){
+                      $kind=[regex]::Match([string]$message.InnerText,'\b(?:System\.(?:IO\.)?(?:InvalidDataException|IOException|FileNotFoundException|DirectoryNotFoundException|UnauthorizedAccessException|InvalidOperationException|ArgumentException|NullReferenceException)|Assert\.[A-Za-z]+\(\))\b')
+                      if($kind.Success){Write-Host ("Failure category: "+$kind.Value)}
+                      $digest=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes([string]$message.InnerText)))
+                      Write-Host ("Failure message fingerprint: "+$digest)
+                    }
+                    $stack=$failed.SelectSingleNode(".//*[local-name()='ErrorInfo']/*[local-name()='StackTrace']")
+                    if($stack){
+                      foreach($frame in [regex]::Matches([string]$stack.InnerText,'(?m)\bat\s+([\w.]+)\([^\r\n]*?\)\s+in\s+[^\r\n]+:line\s+(\d+)') | Select-Object -First 6){
+                        $symbol=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($frame.Groups[1].Value)))
+                        Write-Host ("Failure frame: "+$symbol+" line "+$frame.Groups[2].Value)
+                      }
+                    }
                   }
                 }
               }finally{
