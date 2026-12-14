@@ -121,11 +121,14 @@ jobs:
               if($exit -ne 0 -or $lines -notcontains 'PASS: production-equivalent bootstrap and installed launcher handoff.' -or $lines -notcontains 'PASS: production worker, signed installation, Windows registration, catalog and restore.' -or $lines -notcontains 'PASS: real native production application window opened.'){throw 'Checksum migration rehearsal failed.'}
               Write-Host 'PASS: hosted checksum production-equivalent migration rehearsal.'
             } finally {Remove-Item Env:SF_CI_REHEARSAL_ROOT -ErrorAction SilentlyContinue}
-            # No rehearsal Installer may be delivered. Remove its build cache before
-            # publishing the normal Launcher with no CI entry point.
-            Remove-Item -LiteralPath scenario/src/ScenarioForge.Launcher/bin,scenario/src/ScenarioForge.Launcher/obj -Recurse -Force -ErrorAction SilentlyContinue
+            # No rehearsal Installer may be delivered. Use the same pinned source
+            # in a clean checkout, without the rehearsal artwork or build outputs.
+            $deliverySource=Join-Path $root 'delivery-src'
+            git -C scenario worktree add --detach -- $deliverySource $env:SCENARIO_SHA
+            if($LASTEXITCODE -ne 0){throw 'Clean delivery checkout failed.'}
             $delivery=Join-Path $env:RUNNER_TEMP 'native-checksum-delivery'
-            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel
+            $deliveryBuild=Join-Path $deliverySource 'tools/Build-NativeRelease.ps1'
+            & $deliveryBuild -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel
           } finally {
             Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath $feed,$env:NUGET_PACKAGES -Recurse -Force -ErrorAction SilentlyContinue
