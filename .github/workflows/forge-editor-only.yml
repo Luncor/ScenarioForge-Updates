@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     env:
-      FORGE_SHA: 'fab647c2d1fff71a6a2d1e87457d4aea2f12f02c'
+      FORGE_SHA: '88db05c2e15b4cbc0983a7688ff1aa1c05702c05'
       FORGE_BACKGROUND_RASTER_STRESS: '1'
       FORGE_NOVEL_PROBE: '1'
     steps:
@@ -130,6 +130,7 @@ jobs:
           $code = $LASTEXITCODE
           $rows = 0
           foreach ($line in Get-Content $log) {
+            if ($line -match 'MIXED_BYTES [0-9]+$') { Write-Host $Matches[0] }
             if ($line -match 'FLOW_SIZE [0-9., ]+$') { Write-Host $Matches[0] }
             if ($line -match '(NOVEL_RASTER|BACKGROUND_RASTER) (\{.+\})$') {
               $kind = $Matches[1]
