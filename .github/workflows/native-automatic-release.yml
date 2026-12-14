@@ -15,10 +15,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '60f9afa9bd2191c9967b9fde22cd0c6e0563766f'
-      FORGE_SHA: 'c17e6709802c5c407b29c6f4ef3830996b8fd1ee'
+      SCENARIO_SHA: '0a102cf21b4ec6d6474a73fa64881d4a415049de'
+      FORGE_SHA: '88db05c2e15b4cbc0983a7688ff1aa1c05702c05'
     steps:
-      - name: Verify exact main revision and required private inputs
+      - name: Verify exact approved candidate revision and required private inputs
         shell: pwsh
         env:
           SCENARIO_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
@@ -26,9 +26,9 @@ jobs:
           $ErrorActionPreference='Stop'
           if ($env:SCENARIO_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid source revision.' }
           $headers=@{Authorization="Bearer $env:SCENARIO_TOKEN";Accept='application/vnd.github+json'}
-          $main=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/main' -Headers $headers
-          if($main.commit.sha -cne $env:SCENARIO_SHA){throw 'Approved main head changed.'}
-          Write-Host 'PASS: exact private main revision.'
+          $main=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/fix%2F0.8.2-migration-diagnostics' -Headers $headers
+          if($main.commit.sha -cne $env:SCENARIO_SHA){throw 'Approved candidate head changed.'}
+          Write-Host 'PASS: exact private candidate revision.'
       - uses: actions/checkout@v5
         with:
           repository: Luncor/ScenarioForge
@@ -105,8 +105,23 @@ jobs:
             $legacyProcess=Start-Process -FilePath $legacy -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
             if($legacyProcess.ExitCode -ne 0){throw 'Real WPF setup failed.'}
             Write-Host 'PASS: real published WPF installed.'
+            # Actual 0.8.2 release files, independently pinned from the
+            # published versioned release. Never use the mutable stable feed.
+            $previous=Join-Path $root 'previous'
+            $null=New-Item -ItemType Directory -Path $previous
+            $oldBase='https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.2/'
+            $oldFiles=@(
+              @{Remote='native-latest.checksums.json';Local='release.checksums.json';Sha='dd7aeeae0ec6864d0a14c287f77713058244e154d94460a220b636ecbccc28b7'},
+              @{Remote='ScenarioForge-Installer-0.8.2-win-x64.zip';Local='ScenarioForge-Installer-0.8.2-win-x64.zip';Sha='625e53db1bb8a22622b6cc316772df4e9cfff03645cad40e68ae2c310d705c00'},
+              @{Remote='ScenarioForge-Native-0.8.2-win-x64.zip';Local='ScenarioForge-Native-0.8.2-win-x64.zip';Sha='aa3caf0630c72caef63452421a7e61c48e243990c61c3c3bd7514894656af25c'}
+            )
+            foreach($old in $oldFiles){
+              $target=Join-Path $previous $old.Local
+              Invoke-WebRequest -Uri ($oldBase+$old.Remote) -OutFile $target
+              if((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -cne $old.Sha){throw 'Previous versioned fixture hash mismatch.'}
+            }
             $bootstrap=Join-Path $root 'bootstrap'
-            [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $packages 'ScenarioForge-Installer-0.8.2-win-x64.zip'),$bootstrap)
+            [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $packages 'ScenarioForge-Installer-0.8.3-win-x64.zip'),$bootstrap)
             $env:SF_CI_REHEARSAL_ROOT=$root
             try {
               $process=Start-Process -FilePath (Join-Path $bootstrap 'ScenarioForge.Launcher.exe') -ArgumentList '--ci-migration-bootstrap' -WorkingDirectory $bootstrap -PassThru
@@ -116,9 +131,9 @@ jobs:
               if(!(Test-Path -LiteralPath $report)){throw 'Rehearsal report missing.'}
               $lines=Get-Content -LiteralPath $report
               $lines | Select-Object -Unique | ForEach-Object {
-                if($_ -match '^SF-REHEARSAL (phase [A-Za-z]+|failure [BI][0-9]{2} [A-Za-z]+ 0x[0-9A-F]{8}|diagnostic [WLF][0-9]{2}|outcome [A-Za-z]+|conversion [A-Za-z]+ [0-9]+/[0-9]+|controller [A-Za-z]+ [A-Za-z]+ [A-Za-z]+ 0x[0-9A-F]{8})$' -or $_ -in @('PASS: production-equivalent bootstrap and installed launcher handoff.','PASS: production worker, signed installation, Windows registration, catalog and restore.','PASS: real native production application window opened.','PASS: valid WPF Tiptap envelope and semantic fixture preflight.','PASS: migrated native revision text and formatting verified.')){Write-Host $_}
+                if($_ -match '^SF-REHEARSAL (phase [A-Za-z]+|failure [BI][0-9]{2} [A-Za-z]+ 0x[0-9A-F]{8}|diagnostic [WLF][0-9]{2}|outcome [A-Za-z]+|conversion [A-Za-z]+ [0-9]+/[0-9]+|controller [A-Za-z]+ [A-Za-z]+ [A-Za-z]+ 0x[0-9A-F]{8})$' -or $_ -in @('PASS: production-equivalent bootstrap and installed launcher handoff.','PASS: production worker, signed installation, Windows registration, catalog and restore.','PASS: real native production application window opened.','PASS: valid WPF Tiptap envelope and semantic fixture preflight.','PASS: migrated native revision text and formatting verified.','PASS: previous published binaries and interrupted profile prepared.','PASS: previous interrupted profile and binaries preserved before successful restart.')){Write-Host $_}
               }
-              if($exit -ne 0 -or $lines -notcontains 'PASS: production-equivalent bootstrap and installed launcher handoff.' -or $lines -notcontains 'PASS: production worker, signed installation, Windows registration, catalog and restore.' -or $lines -notcontains 'PASS: real native production application window opened.'){throw 'Checksum migration rehearsal failed.'}
+              if($exit -ne 0 -or $lines -notcontains 'PASS: production-equivalent bootstrap and installed launcher handoff.' -or $lines -notcontains 'PASS: production worker, signed installation, Windows registration, catalog and restore.' -or $lines -notcontains 'PASS: real native production application window opened.' -or $lines -notcontains 'PASS: previous published binaries and interrupted profile prepared.' -or $lines -notcontains 'PASS: previous interrupted profile and binaries preserved before successful restart.'){throw 'Checksum migration rehearsal failed.'}
               Write-Host 'PASS: hosted checksum production-equivalent migration rehearsal.'
             } finally {Remove-Item Env:SF_CI_REHEARSAL_ROOT -ErrorAction SilentlyContinue}
             # No rehearsal Installer may be delivered. Use the same pinned source
@@ -149,6 +164,9 @@ jobs:
           Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Directory -Filter 'sf-native-rehearsal-*' | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
           Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'native-checksum-delivery') -Recurse -Force -ErrorAction SilentlyContinue
   publish:
+    # Candidate runs are intentionally non-publishing. Explicit approved
+    # release requests only; no release based on a green editor test alone.
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[native-publish-approved]')
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -165,4 +183,4 @@ jobs:
       - name: Verify exact packages and publish automatic channel
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/native_release.py publish-checksums delivery 0.8.2 60f9afa9bd2191c9967b9fde22cd0c6e0563766f c17e6709802c5c407b29c6f4ef3830996b8fd1ee unused
+        run: python3 tools/native_release.py publish-checksums delivery 0.8.3 0a102cf21b4ec6d6474a73fa64881d4a415049de 88db05c2e15b4cbc0983a7688ff1aa1c05702c05 unused
