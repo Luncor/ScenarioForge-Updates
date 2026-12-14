@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     env:
-      FORGE_SHA: '4451838ec2b56a11b11a6812c24e77bccd82c3d1'
+      FORGE_SHA: '384be95c4b9f340687853e3aff19b0041424f700'
       FORGE_BACKGROUND_RASTER_STRESS: '1'
       FORGE_NOVEL_PROBE: '1'
     steps:
@@ -66,6 +66,53 @@ jobs:
                 $d = $Matches[1] | ConvertFrom-Json
                 if ($d.words -eq 300000) {
                   $v = @($d.openMs,$d.insertFrameMs.p50,$d.insertFrameMs.p95,$d.insertFrameMs.p99,$d.jumpFrameMs.p50,$d.jumpFrameMs.p95,$d.jumpFrameMs.p99,($d.processPeakBytes/1MB),$d.keyFrameMs.p50,$d.keyFrameMs.p95,($d.allocated/1MB)) | ForEach-Object { [math]::Round([double]$_,2) }
+                  Write-Host "PAIR $side $($v -join ' ')"
+                  $count++
+                }
+              }
+            }
+            if ($count -ne 1) { throw "Missing pair result" }
+          }
+          Remove-Item $log
+      - name: Checkout reference editor
+        if: contains(github.event.head_commit.message, '[scroll4k]')
+        uses: actions/checkout@v5
+        with:
+          repository: Luncor/ForgeRichEditor
+          ref: '4451838ec2b56a11b11a6812c24e77bccd82c3d1'
+          token: ${{ secrets.FORGE_SOURCE_READ_TOKEN }}
+          path: reference
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Compare 4K scrolling probes in alternating order
+        if: contains(github.event.head_commit.message, '[scroll4k]')
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'pair.log'
+          $project = 'upstream/tests/AvaloniaRichEditor.Tests.Render/AvaloniaRichEditor.Tests.Render.csproj'
+          $probe = 'upstream/tests/AvaloniaRichEditor.Tests.Render/ForgeScroll4K.cs'
+          Copy-Item "forge/$probe" "reference/$probe"
+          function Show-NumericFailure {
+            foreach ($line in Get-Content $log) {
+              if ($line -match '\((\d+),(\d+)\): error (CS\d+)') { Write-Host "Compiler $($Matches[3]) line $($Matches[1])" }
+              if ($line -match 'ForgeScroll4K.cs:line (\d+)') { Write-Host "Probe line $($Matches[1])" }
+              if ($line -match '(Assert\.\w+|\w+Exception)\b') { Write-Host "Diagnostic $($Matches[1])" }
+            }
+          }
+          foreach ($side in 'reference','forge') {
+            dotnet build "$side/$project" -c Release *> $log
+            if ($LASTEXITCODE) { Show-NumericFailure; throw "Build failed for $side" }
+          }
+          dotnet build-server shutdown *> $log
+          foreach ($side in 'reference','forge','forge','reference') {
+            dotnet test "$side/$project" -c Release --no-build --filter 'FullyQualifiedName~ForgeScroll4K.ContinuousUhdScroll' --logger 'console;verbosity=detailed' *> $log
+            if ($LASTEXITCODE) { Show-NumericFailure; throw "Probe failed for $side" }
+            $count = 0
+            foreach ($line in Get-Content $log) {
+              if ($line -match 'SCROLL_UHD (\{.+\})$') {
+                $d = $Matches[1] | ConvertFrom-Json
+                if ($null -ne $d.misses) {
+                  $v = @($d.misses,$d.gaps,$d.median,$d.p95,$d.p99,$d.max) | ForEach-Object { [math]::Round([double]$_,2) }
                   Write-Host "PAIR $side $($v -join ' ')"
                   $count++
                 }
