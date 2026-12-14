@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     # User-requested portable test ZIP from the successfully validated revisions.
     env:
-      SCENARIO_SHA: '58627c8cdd26d163aeecd29582cb93121b70e2d9'
+      SCENARIO_SHA: 'fe114eda45518acb1ce7ac6b69b360d5ec8334f0'
       FORGE_SHA: '88db05c2e15b4cbc0983a7688ff1aa1c05702c05'
       FORGE_LARGE_DOCUMENT_MIB: '1120'
       FORGE_BACKGROUND_RASTER_STRESS: '1'
@@ -213,16 +213,18 @@ jobs:
                 @{ Name = 'Native session, Lore, notes, tasks and chronicle checks'; Render = '0'; Filter = 'FullyQualifiedName!~GalleryImageRouteChecks&FullyQualifiedName!~RealImageThumbnailLoadsAndPointerOpensTheExactGroup&FullyQualifiedName!~GalleryArrangesSixActualCardsAtDesktopViewport&FullyQualifiedName!~RealStatisticsFirstAndReturnNavigation&FullyQualifiedName!~RealNavigationOverlayAllCommandsReceivePointerClicks'; File = 'session.trx' },
                 @{ Name = 'Real gallery, pointer and statistics navigation rendering checks'; Render = '1'; Filter = 'FullyQualifiedName~GalleryImageRouteChecks|FullyQualifiedName~RealImageThumbnailLoadsAndPointerOpensTheExactGroup|FullyQualifiedName~GalleryArrangesSixActualCardsAtDesktopViewport|FullyQualifiedName~RealStatisticsFirstAndReturnNavigation|FullyQualifiedName~RealNavigationOverlayAllCommandsReceivePointerClicks'; File = 'gallery.trx' }
               )
+              New-Item -ItemType Directory -Force -Path $sessionResults | Out-Null
+              $env:SF_LORE_METRIC_DIR = $sessionResults
               foreach ($group in $groups) {
                 $env:SF_GALLERY_REAL_RENDER = $group.Render
                 $reportPath = Join-Path $sessionResults $group.File
                 try {
                   Invoke-PrivateDotnet -Label $group.Name -Arguments @('test',$sessionTests,'--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','--filter',$group.Filter,'--results-directory',$sessionResults,'--logger',('trx;LogFileName=' + $group.File))
                   if ($group.Render -eq '0') {
-                    [xml]$sessionReport = Get-Content -LiteralPath $reportPath -Raw
-                    $samples = [regex]::Matches($sessionReport.InnerText,'LORE_MS [0-9]+ [0-9]+')
-                    foreach ($sample in $samples) { Write-Host $sample.Value }
-                    if ($samples.Count -lt 4) { throw 'Missing workspace timing checks.' }
+                    $metricsPath = Join-Path $sessionResults 'lore-ms.txt'
+                    $samples = @(Get-Content -LiteralPath $metricsPath | Where-Object { $_ -match '^LORE_MS [0-9]+ [0-9]+$' })
+                    foreach ($sample in $samples) { Write-Host $sample }
+                    if ($samples.Count -ne 4) { throw 'Missing workspace timing checks.' }
                   }
                   if ($group.Render -eq '1') {
                     if (!(Test-Path -LiteralPath $reportPath)) { throw 'Real-render test report missing.' }
