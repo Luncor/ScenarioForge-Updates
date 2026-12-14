@@ -15,9 +15,10 @@ jobs:
     timeout-minutes: 30
     # User-requested portable test ZIP from the successfully validated revisions.
     env:
-      SCENARIO_SHA: 'dcf6c24a7e88728a0b1892329703312108eea6ec'
-      FORGE_SHA: 'c8352300ad2c7051effbf1d66e4c596807b690b6'
+      SCENARIO_SHA: '198c31296b8ed0eb3034914919f936346dca53f7'
+      FORGE_SHA: 'fb20f7c9db2c234b71ec27ae3ea90dedbe19ad1d'
       FORGE_LARGE_DOCUMENT_MIB: '1120'
+      FORGE_BACKGROUND_RASTER_STRESS: '1'
       REQUEST_TEST_ZIP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[test-zip-request]') }}
       REQUEST_LAUNCHER_PREVIEW: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[launcher-preview-request]') }}
     steps:
@@ -125,6 +126,19 @@ jobs:
             } catch {
               $validationFailures.Add('Editor regression tests')
               Write-Host 'FAIL: editor regression tests (private diagnostic details).'
+            }
+            try {
+              Invoke-PrivateDotnet -Label 'Background decoding, viewport cancellation and matched real-raster checks' -Arguments @('test','forge/upstream/tests/AvaloniaRichEditor.Tests.Render/AvaloniaRichEditor.Tests.Render.csproj','-c','Release','--filter','FullyQualifiedName~ForgeBackgroundImageChecks','--logger','console;verbosity=detailed')
+              # Only publish the numeric test metrics, never raw test output.
+              foreach ($line in (Get-Content -LiteralPath $log)) {
+                if ($line -match 'BACKGROUND_RASTER\s+(\{.*\})') {
+                  $m = $Matches[1] | ConvertFrom-Json
+                  Write-Host ("Raster metrics: count={0} baselineFirstMs={1:F2} candidateFirstMs={2:F2} candidateP95Ms={3:F2} candidateMaxMs={4:F2}" -f [int]$m.count,[double]$m.baselineFirstMs,[double]$m.firstMs,[double]$m.p95FrameMs,[double]$m.maxFrameMs)
+                }
+              }
+            } catch {
+              $validationFailures.Add('Background raster checks')
+              Write-Host 'FAIL: background raster checks (private diagnostic details).'
             }
             foreach ($project in @('forge/src/ForgeRichEditor.Core/ForgeRichEditor.Core.csproj','forge/upstream/src/AvaloniaRichEditor/AvaloniaRichEditor.csproj','forge/src/ForgeRichEditor.Avalonia/ForgeRichEditor.Avalonia.csproj')) {
               Invoke-PrivateDotnet -Label 'Editor package build' -Arguments @('pack',$project,'-c','Release','-o',$feed,'-p:ForgeIntegrationPack=true')
