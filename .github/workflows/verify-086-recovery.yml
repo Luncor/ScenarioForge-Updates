@@ -6,40 +6,22 @@ on:
 permissions:
   contents: read
 jobs:
-  recovery:
+  delta:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
-          repository: Luncor/ScenarioForge
-          ref: e26627e8da0a423ed8edb35e77f4eb948a5652e9
-          token: ${{ secrets.SOURCE_READ_TOKEN }}
           persist-credentials: false
-          sparse-checkout: tools/Scan086
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - name: Check read-only diagnostics on a locked child file and after closing it
-        shell: pwsh
-        working-directory: tools/Scan086
+      - shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $id=[guid]::NewGuid().ToString('N')
-          Set-Content transaction.txt $id
-          dotnet build Scan.csproj -c Release -v:q
-          if($LASTEXITCODE){ throw 'Compile failed' }
-          $root=Join-Path $env:LOCALAPPDATA Programs
-          $stage=Join-Path $root ".scenarioforge-update-$id"
-          New-Item -ItemType Directory -Path "$stage/previous" -Force | Out-Null
-          $sample="$stage/previous/example.txt"
-          Set-Content $sample 'sample'
-          $lock=[IO.File]::OpenRead($sample)
-          try {
-            $result=dotnet bin/Release/net10.0/Scan.dll
-            $result
-            if(!($result -match 'Windows 32') -or !($result -match "PID $PID ")){throw 'Missing owner'}
-          }finally{$lock.Dispose()}
-          $result=dotnet bin/Release/net10.0/Scan.dll
-          $result
-          if(!($result -match 'Erisim engeli: 0') -or (Get-Content $sample) -ne 'sample'){throw 'Unexpected result'}
+          $ProgressPreference='SilentlyContinue'
+          foreach($kind in 'Native','Installer'){
+            foreach($v in '0.8.5','0.8.6'){
+              Invoke-WebRequest "https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v$v/ScenarioForge-$kind-$v-win-x64.zip" -OutFile "$kind-$v.zip"
+            }
+            python tools/native_delta.py "$kind-0.8.5.zip" "$kind-0.8.6.zip" "$kind.delta"
+            if($LASTEXITCODE){throw 'Delta creation failed'}
+            Write-Host "DELTA $kind $((Get-Item "$kind.delta").Length) / $((Get-Item "$kind-0.8.6.zip").Length)"
+          }
