@@ -13,9 +13,9 @@ jobs:
   verify:
     if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main'
     runs-on: windows-2022
-    timeout-minutes: 50
+    timeout-minutes: 60
     env:
-      SCENARIO_SHA: '51d1057a6cd6aef4cf2c12a9ca86232a817d16e2'
+      SCENARIO_SHA: '042a1ef30cf1aa982c2ee115464d3fab7c0d29fe'
       FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
     steps:
       - name: Checkout pinned private application revision
@@ -153,6 +153,35 @@ jobs:
             $passed=@($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']"))
             if($passed.Count -ne 5){throw 'Expected five passing UI/session regression tests.'}
             Write-Host 'PASS: five UI/session regression tests. No publication.'
+            foreach($script in @('Build-NativeRelease.ps1','Import-LauncherArtwork.ps1','Verify-ArtworkRuntimeBundle.ps1','Test-ArtworkRuntimeBundle.ps1')){
+              $tokens=$null;$errors=$null
+              [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath "scenario/tools/$script").Path,[ref]$tokens,[ref]$errors)
+              if($errors.Count -ne 0){throw 'Production or runtime PowerShell syntax rejected.'}
+            }
+            Write-Host 'PASS: production and runtime script syntax.'
+            & ./scenario/tools/Test-ArtworkRuntimeBundle.ps1 -Root $env:SF_ARTWORK_RUNTIME_DIR -ExpectedDllSha256 $env:SF_CUSTOM_OPENCV_SHA256 *> $log
+            if($LASTEXITCODE -ne 0){throw 'Runtime rejection checks failed.'}
+            Write-Host 'PASS: runtime bundle and four tamper rejection checks.'
+            rustup default stable *> $log
+            if($LASTEXITCODE -ne 0){throw 'Rust toolchain preparation failed.'}
+            $delivery=Join-Path $env:RUNNER_TEMP 'artwork-recovery-production-rehearsal'
+            try {
+              & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel -ChecksumRehearsal *> $log
+              if($LASTEXITCODE -ne 0){throw 'Production package rehearsal failed.'}
+              foreach($line in (Get-Content -LiteralPath $log)){
+                if($line -match '^PASS: (approved artwork runtime input and notice hashes|Production native app|Production migration worker|Production Installer|exact artwork runtime and notices in app and worker publish outputs|all three production non-mutating entry probes|archived artwork runtime and notice hashes|exact production package inventory and unsigned release payload prepared)\.$'){Write-Host $line}
+              }
+              $zips=@(Get-ChildItem -LiteralPath $delivery -File -Filter '*.zip')
+              if($zips.Count -ne 2 -or !(Test-Path -LiteralPath (Join-Path $delivery 'release-payload.json'))){throw 'Incomplete rehearsal package.'}
+              Write-Host 'PASS: isolated production package rehearsal; no artifact upload or release.'
+            } catch {
+              foreach($line in (Get-Content -LiteralPath $log)){
+                if($line -match '^Build diagnostics: [A-Z0-9, ]+$'){Write-Host $line}
+              }
+              throw 'Production package rehearsal failed; raw diagnostics withheld.'
+            } finally {
+              Remove-Item -LiteralPath $delivery -Recurse -Force -ErrorAction SilentlyContinue
+            }
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
             Remove-Item Env:SF_GALLERY_REAL_RENDER -ErrorAction SilentlyContinue
