@@ -61,6 +61,23 @@ jobs:
               } | Group-Object | Sort-Object Name)) {
                 Write-Host ("Diagnostic: "+$diagnostic.Name+" ("+$diagnostic.Count+")")
               }
+              # Only emit fixed classifications and one-way file identities,
+              # never raw compiler lines, private filenames or symbols.
+              $locations=[System.Collections.Generic.HashSet[string]]::new()
+              foreach($line in (Get-Content -LiteralPath $log)){
+                if($line -match '^\s*(.+?\.cs)\((\d+),\d+\):\s*error\s+(CS\d{4})\s*:'){
+                  $file=$Matches[1];$number=$Matches[2];$kind=$Matches[3]
+                  $relative=$file -replace '^.*?[\\/]scenario[\\/]',''
+                  $relative=$relative.Replace('\','/').ToLowerInvariant()
+                  $hash=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($relative)))
+                  $locations.Add("$kind file-id=$hash line=$number") | Out-Null
+                }
+                if($line -match '\berror\s+CS2012\s*:'){
+                  if($line -match 'being used by another process|sharing violation|used by another process'){$locations.Add('CS2012 category: sharing violation') | Out-Null}
+                  elseif($line -match 'access is denied|permission denied'){$locations.Add('CS2012 category: access denied') | Out-Null}
+                }
+              }
+              foreach($location in $locations){Write-Host $location}
               throw "$Label failed (private diagnostics withheld)."
             }
             Write-Host "PASS: $Label"
@@ -74,14 +91,21 @@ jobs:
             }
             $escaped=[System.Security.SecurityElement]::Escape($feed)
             @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
-            $test='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
-            Invoke-PrivateDotnet 'Native desktop and test restore' @('restore',$test,'-p:ScenarioForgeTestBuild=true','--configfile',$config)
-            Invoke-PrivateDotnet 'Full native desktop and test compilation' @('build',$test,'--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true')
+            # Run non-native Core variants before the desktop build. Never rebuild
+            # their shared intermediate files while a native compiler is running.
             Invoke-PrivateDotnet 'Matching and recovery storage regression' @('run','--project','scenario/tests/ScenarioForge.ImageMatchingChecks','-c','Release')
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            $test='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
+            # Match the established production build's serialized compiler policy.
+            # Set both native flags globally so direct and transitive Core edges
+            # resolve the same build configuration.
+            $nativeFlags=@('-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true')
+            $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false')
+            Invoke-PrivateDotnet 'Native desktop and test restore' (@('restore',$test,'--configfile',$config)+$nativeFlags+@('-p:RestoreDisableParallel=true'))
+            Invoke-PrivateDotnet 'Full native desktop and test compilation' (@('build',$test,'--no-restore','-c','Release')+$nativeFlags+$serial)
             New-Item -ItemType Directory -Force -Path $results | Out-Null
             $env:SF_GALLERY_REAL_RENDER='1'
-            Invoke-PrivateDotnet 'Recovery artwork and gallery command checks' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','--filter','FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath','--results-directory',$results,'--logger','trx;LogFileName=recovery.trx')
+            Invoke-PrivateDotnet 'Recovery artwork and gallery command checks' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true','--filter','FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath','--results-directory',$results,'--logger','trx;LogFileName=recovery.trx')
             [xml]$report=Get-Content -LiteralPath (Join-Path $results 'recovery.trx') -Raw
             $passed=@($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']"))
             if($passed.Count -ne 4){throw 'Expected four passing UI regression tests.'}
