@@ -281,6 +281,25 @@ def publish(folder,expected,envelope):
     require(not latest["tag_name"].startswith("native-"),"Legacy latest release was displaced")
     print("PASS: versioned native packages and signed stable feed verified. WPF latest untouched.")
 
+def prepare_deltas(prior, current, folder, work):
+    """Only the immediately preceding stable version is used as a base."""
+    if not prior or version(prior["release"]["version"]) >= version(current["release"]["version"]):
+        return []
+    from native_delta import generate
+    old=prior["release"]["version"]
+    new=current["release"]["version"]
+    previous=find_release("native-v"+old)
+    require(previous is not None,"Previous versioned release not found")
+    patches=[]
+    for component,key,src,dst in zip(("Native","Installer"),("release","installer"),filenames(old),filenames(new)):
+        original=download_asset(previous,src,work)
+        require(hash_file(original)==prior[key]["sha256"].lower(),"Previous archive differs from its stable manifest")
+        delta=work/f"ScenarioForge-{component}-{old}-to-{new}.sfd"
+        if generate(original,folder/dst,delta):
+            patches.append(delta)
+            print(f"PASS: {component} delta {delta.stat().st_size} bytes",flush=True)
+    return patches
+
 def publish_checksums(folder, expected):
     # Separate explicit channel; never touch the existing signed feed or WPF latest.
     payload,p,names=check_packages(folder,expected,checksum_channel=True)
@@ -304,9 +323,12 @@ def publish_checksums(folder, expected):
         manifest.write_bytes(payload)
         r=find_release(tag) or create_draft(tag,"Scenario Forge "+v+" — Native Edition",p["release"]["releaseNotes"])
         require("native-latest.signed.json" not in assets(r),"Refuse to replace signed version")
+        deltas=prepare_deltas(prior,p,folder,pathlib.Path(d))
+        for delta in deltas: ensure_asset(r,delta)
         for name in names: ensure_asset(r,folder/name)
         ensure_asset(r,manifest)
         r=publish_draft(r)
+        for delta in deltas: check_remote(r,delta)
         for name in names: check_remote(r,folder/name)
         check_remote(r,manifest)
         stable=stable or create_draft(feed_tag,"Scenario Forge Native automatic update channel","GitHub HTTPS release metadata and SHA-256 package verification. Independent signature not required on this channel.")
