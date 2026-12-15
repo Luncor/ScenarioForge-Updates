@@ -1,0 +1,75 @@
+name: Verify update recovery
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-086-recovery.yml']
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Luncor/ScenarioForge
+          ref: 500ccd90b19ce4b9e298f8f8e26274c1124a0e52
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          persist-credentials: false
+          sparse-checkout: tools/Repair086
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Exercise finalization against both published versions on disposable Windows
+        shell: pwsh
+        working-directory: tools/Repair086
+        run: |
+          $ErrorActionPreference='Stop'
+          $id=[guid]::NewGuid().ToString('N')
+          Set-Content transaction.txt $id
+          dotnet build Repair.csproj -c Release -v:q
+          if($LASTEXITCODE){ throw 'Compile failed' }
+          $root=Join-Path $env:LOCALAPPDATA Programs
+          $app=Join-Path $root ScenarioForge
+          $hostDir=Join-Path $root ScenarioForge.Installer
+          $stage=Join-Path $root ".scenarioforge-update-$id"
+          $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ScenarioForge-Native'
+          if((Test-Path $app) -or (Test-Path $hostDir) -or (Test-Path $reg)){throw 'Not clean'}
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          New-Item -ItemType File -Path "$root/.scenarioforge-install.lock" | Out-Null
+          $tx=@{StageName=".scenarioforge-update-$id"}
+          foreach($v in '0.8.5','0.8.6'){
+            $dir="$root/ScenarioForge.ReleaseEvidence/$v"
+            New-Item -ItemType Directory $dir -Force | Out-Null
+            $base="https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v$v"
+            $ProgressPreference='SilentlyContinue'
+            Invoke-WebRequest "$base/native-latest.checksums.json" -OutFile "$dir/release.checksums.json"
+            Invoke-WebRequest "$base/ScenarioForge-Native-$v-win-x64.zip" -OutFile "$dir/application.zip"
+            Invoke-WebRequest "$base/ScenarioForge-Installer-$v-win-x64.zip" -OutFile "$dir/installer.zip"
+            $sha=(Get-FileHash "$dir/application.zip").Hash
+            if($v -eq '0.8.5'){
+              $tx.Current=@{Sha256=$sha}
+              [IO.Compression.ZipFile]::ExtractToDirectory("$dir/application.zip","$stage/previous")
+              $sum=0L
+              foreach($name in 'application','installer'){
+                $zip=[IO.Compression.ZipFile]::OpenRead("$dir/$name.zip")
+                $sum+=($zip.Entries | Measure-Object Length -Sum).Sum
+                $zip.Dispose()
+              }
+              $values=@{DisplayName='Scenario Forge';DisplayVersion=$v;Publisher='Imperial Forge';InstallLocation=$app;DisplayIcon='"'+$app+'\ScenarioForge.exe",0';UninstallString='"'+$hostDir+'\ScenarioForge.Launcher.exe" --uninstall';NoModify=1;NoRepair=1;EstimatedSize=[int][math]::Ceiling($sum/1024);ScenarioForgeOwner='ScenarioForge-Native:Registration-v1';ScenarioForgePackageSha256=$sha;ScenarioForgeInstallerSha256=(Get-FileHash "$dir/installer.zip").Hash}
+              New-Item $reg -Force | Out-Null
+              foreach($k in $values.Keys){New-ItemProperty -Path $reg -Name $k -Value $values[$k] | Out-Null}
+            }else{
+              $tx.Next=@{Sha256=$sha}
+              [IO.Compression.ZipFile]::ExtractToDirectory("$dir/application.zip",$app)
+              [IO.Compression.ZipFile]::ExtractToDirectory("$dir/installer.zip",$hostDir)
+            }
+          }
+          foreach($n in 'owner','ready'){$tx|ConvertTo-Json|Set-Content "$stage/$n.json"}
+          $tool='bin/Release/net10.0/Repair.dll'
+          'N' | dotnet $tool
+          if($LASTEXITCODE -or !(Test-Path $stage)){throw 'Cancel failed'}
+          'E' | dotnet $tool
+          if($LASTEXITCODE -or (Test-Path $stage) -or (Get-ItemProperty $reg).DisplayVersion -ne '0.8.6'){throw 'Repair failed'}
+          dotnet $tool
+          if($LASTEXITCODE){throw 'Repeat failed'}
