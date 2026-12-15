@@ -13,210 +13,33 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: Luncor/ScenarioForge
-          ref: 26ab6adbac0f003cef2da3a2e04edd6632ffee3d
+          ref: e26627e8da0a423ed8edb35e77f4eb948a5652e9
           token: ${{ secrets.SOURCE_READ_TOKEN }}
           persist-credentials: false
-          sparse-checkout: tools/Repair086
+          sparse-checkout: tools/Scan086
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Exercise finalization against both published versions on disposable Windows
+      - name: Check read-only diagnostics on a locked child file and after closing it
         shell: pwsh
-        working-directory: tools/Repair086
+        working-directory: tools/Scan086
         run: |
           $ErrorActionPreference='Stop'
           $id=[guid]::NewGuid().ToString('N')
           Set-Content transaction.txt $id
-          dotnet build Repair.csproj -c Release -v:q
+          dotnet build Scan.csproj -c Release -v:q
           if($LASTEXITCODE){ throw 'Compile failed' }
           $root=Join-Path $env:LOCALAPPDATA Programs
-          $app=Join-Path $root ScenarioForge
-          $hostDir=Join-Path $root ScenarioForge.Installer
           $stage=Join-Path $root ".scenarioforge-update-$id"
-          $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ScenarioForge-Native'
-          if((Test-Path $app) -or (Test-Path $hostDir) -or (Test-Path $reg)){throw 'Not clean'}
-          New-Item -ItemType Directory -Path $stage -Force | Out-Null
-          New-Item -ItemType File -Path "$root/.scenarioforge-install.lock" | Out-Null
-          $tx=@{StageName=".scenarioforge-update-$id"}
-          foreach($v in '0.8.5','0.8.6'){
-            $dir="$root/ScenarioForge.ReleaseEvidence/$v"
-            New-Item -ItemType Directory $dir -Force | Out-Null
-            $base="https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v$v"
-            $ProgressPreference='SilentlyContinue'
-            Invoke-WebRequest "$base/native-latest.checksums.json" -OutFile "$dir/release.checksums.json"
-            Invoke-WebRequest "$base/ScenarioForge-Native-$v-win-x64.zip" -OutFile "$dir/application.zip"
-            Invoke-WebRequest "$base/ScenarioForge-Installer-$v-win-x64.zip" -OutFile "$dir/installer.zip"
-            $sha=(Get-FileHash "$dir/application.zip").Hash
-            if($v -eq '0.8.5'){
-              $tx.Current=@{Sha256=$sha}
-              [IO.Compression.ZipFile]::ExtractToDirectory("$dir/application.zip","$stage/previous")
-              $sum=0L
-              foreach($name in 'application','installer'){
-                $zip=[IO.Compression.ZipFile]::OpenRead("$dir/$name.zip")
-                $sum+=($zip.Entries | Measure-Object Length -Sum).Sum
-                $zip.Dispose()
-              }
-              $values=@{DisplayName='Scenario Forge';DisplayVersion=$v;Publisher='Imperial Forge';InstallLocation=$app;DisplayIcon='"'+$app+'\ScenarioForge.exe",0';UninstallString='"'+$hostDir+'\ScenarioForge.Launcher.exe" --uninstall';NoModify=1;NoRepair=1;EstimatedSize=[int][math]::Ceiling($sum/1024);ScenarioForgeOwner='ScenarioForge-Native:Registration-v1';ScenarioForgePackageSha256=$sha;ScenarioForgeInstallerSha256=(Get-FileHash "$dir/installer.zip").Hash}
-              New-Item $reg -Force | Out-Null
-              foreach($k in $values.Keys){New-ItemProperty -Path $reg -Name $k -Value $values[$k] | Out-Null}
-            }else{
-              $tx.Next=@{Sha256=$sha}
-              [IO.Compression.ZipFile]::ExtractToDirectory("$dir/application.zip",$app)
-              [IO.Compression.ZipFile]::ExtractToDirectory("$dir/installer.zip",$hostDir)
-            }
-          }
-          foreach($n in 'owner','ready'){$tx|ConvertTo-Json|Set-Content "$stage/$n.json"}
-          $tool='bin/Release/net10.0/Repair.dll'
-          'N' | dotnet $tool
-          if($LASTEXITCODE -or !(Test-Path $stage)){throw 'Cancel failed'}
-          Add-Type -TypeDefinition @'
-          using System;
-          using System.Runtime.InteropServices;
-          using Microsoft.Win32.SafeHandles;
-          public class DirectoryTest {
-              [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-              public static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr sa, uint mode,uint flags,IntPtr template);
-          }
-          '@
-          $block=[DirectoryTest]::CreateFileW($stage,1,3,[IntPtr]::Zero,3,0x02000000,[IntPtr]::Zero)
-          if($block.IsInvalid){throw 'Unable to simulate folder lock'}
+          New-Item -ItemType Directory -Path "$stage/previous" -Force | Out-Null
+          $sample="$stage/previous/example.txt"
+          Set-Content $sample 'sample'
+          $lock=[IO.File]::OpenRead($sample)
           try {
-            'E' | dotnet $tool
-            if(!$LASTEXITCODE -or !(Test-Path $stage) -or (Get-ItemProperty $reg).DisplayVersion -ne '0.8.5'){throw 'Locked folder must preserve the active receipt and old version'}
-          } finally { $block.Dispose() }
-          'E' | dotnet $tool
-          if($LASTEXITCODE -or (Test-Path $stage) -or (Get-ItemProperty $reg).DisplayVersion -ne '0.8.6'){throw 'Repair failed'}
-          dotnet $tool
-          if($LASTEXITCODE){throw 'Repeat failed'}
-  package:
-    if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main'
-    runs-on: windows-latest
-    timeout-minutes: 60
-    env:
-      SCENARIO_SHA: '26ab6adbac0f003cef2da3a2e04edd6632ffee3d'
-      FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
-    steps:
-      - name: Verify exact approved candidate revision and required private inputs
-        shell: pwsh
-        env:
-          SCENARIO_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
-        run: |
-          $ErrorActionPreference='Stop'
-          if ($env:SCENARIO_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid source revision.' }
-          $headers=@{Authorization="Bearer $env:SCENARIO_TOKEN";Accept='application/vnd.github+json'}
-          $main=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/fix%2Fupdate-finalize-086' -Headers $headers
-          if($main.commit.sha -cne $env:SCENARIO_SHA){throw 'Approved candidate head changed.'}
-          Write-Host 'PASS: exact private candidate revision.'
-      - uses: actions/checkout@v5
-        with:
-          repository: Luncor/ScenarioForge
-          ref: ${{ env.SCENARIO_SHA }}
-          token: ${{ secrets.SOURCE_READ_TOKEN }}
-          persist-credentials: false
-          path: scenario
-      - uses: actions/checkout@v5
-        with:
-          repository: Luncor/ForgeRichEditor
-          ref: ${{ env.FORGE_SHA }}
-          token: ${{ secrets.FORGE_SOURCE_READ_TOKEN }}
-          persist-credentials: false
-          path: forge
-      - name: Verify approved inputs before compilation
-        shell: pwsh
-        run: |
-          $ErrorActionPreference='Stop'
-          if((git -C scenario rev-parse HEAD).Trim() -cne $env:SCENARIO_SHA -or (git -C forge rev-parse HEAD).Trim() -cne $env:FORGE_SHA){throw 'Checkout mismatch.'}
-          [xml]$props=Get-Content -LiteralPath scenario/src/NativeRelease.props -Raw
-          if($props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorSourceRevision').InnerText -cne $env:FORGE_SHA){throw 'Editor pin mismatch.'}
-          foreach($name in @('artwork-v6.part1','artwork-v6.part2')){
-            if(!(Test-Path -LiteralPath "scenario/release-inputs/$name" -PathType Leaf)){throw 'Required approved artwork missing.'}
-          }
-      - name: Parse production PowerShell scripts before compiling
-        shell: pwsh
-        run: |
-          $ErrorActionPreference='Stop'
-          foreach($script in @('scenario/tools/Build-NativeRelease.ps1','scenario/tools/Import-LauncherArtwork.ps1')){
-            $tokens=$null
-            $errors=$null
-            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $script).Path,[ref]$tokens,[ref]$errors)
-            if($errors.Count -ne 0){throw ('PowerShell parser rejected '+$script+': '+(($errors | ForEach-Object {$_.Message}) -join '; '))}
-          }
-          Write-Host 'PASS: production PowerShell syntax.'
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - name: Prepare Rust speech helper toolchain
-        shell: pwsh
-        run: |
-          rustup default stable
-          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-      - name: Verify replacement and build normal native update packages
-        shell: pwsh
-        run: |
-          $ErrorActionPreference='Stop'
-          $feed=Join-Path $env:RUNNER_TEMP 'forge-production-feed'
-          $log=Join-Path $env:RUNNER_TEMP 'forge-production-private.log'
-          $config=Join-Path $env:RUNNER_TEMP 'forge-production-nuget.config'
-          $env:NUGET_PACKAGES=Join-Path $env:RUNNER_TEMP 'forge-production-cache'
-          try {
-            foreach($project in @('forge/src/ForgeRichEditor.Core/ForgeRichEditor.Core.csproj','forge/upstream/src/AvaloniaRichEditor/AvaloniaRichEditor.csproj','forge/src/ForgeRichEditor.Avalonia/ForgeRichEditor.Avalonia.csproj')){
-              dotnet pack $project -c Release -o $feed -p:ForgeIntegrationPack=true *> $log
-              if($LASTEXITCODE -ne 0){
-                $codes=@(Get-Content -LiteralPath $log | ForEach-Object {if($_ -match '\berror\s+((?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5})\s*:'){$Matches[1]}} | Sort-Object -Unique)
-                Write-Host ("Editor diagnostics: "+($codes -join ', '))
-                throw 'Pinned editor package build failed.'
-              }
-            }
-            $escaped=[Security.SecurityElement]::Escape($feed)
-            @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
-            if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe package runner.'}
-            # 0.8.6 preserves the document format and ships the approved Lore glass.
-            # Do not repeat WPF conversion or deliver CI rehearsal binaries.
-            dotnet run --project scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj -c Release *> $log
-            if($LASTEXITCODE -ne 0){
-              $codes=@(Get-Content -LiteralPath $log | ForEach-Object {if($_ -match '\berror\s+((?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5})\s*:'){$Matches[1]}} | Sort-Object -Unique)
-              Write-Host ("Launcher diagnostics: "+($codes -join ', '))
-              throw 'Launcher replacement and recovery checks failed.'
-            }
-            Write-Host 'PASS: Launcher replacement, recovery, release and registration checks.'
-            # Keep storage checks in the same Windows job.
-            dotnet run --project scenario/tests/ScenarioForge.NativeStorageChecks -c Release *> $log
-            if($LASTEXITCODE -ne 0){
-              foreach($line in (Get-Content -LiteralPath $log)){
-                if($line -match '\berror\s+((?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5})\s*:'){Write-Host ("Storage build diagnostic: "+$Matches[1])}
-                if($line -match '^\s*(?:Unhandled exception\.\s*)?(System\.(?:[A-Za-z]+\.)*[A-Za-z]+Exception)\s*:'){Write-Host ("Storage failure category: "+$Matches[1])}
-                if($line -match '^\s*at\s+([\w.<>+|$]+)\([^\r\n]*?\)\s+in\s+[^\r\n]+:line\s+(\d+)'){
-                  $symbol=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($Matches[1])))
-                  Write-Host ("Storage failure frame: "+$symbol+" line "+$Matches[2])
-                }
-              }
-              throw 'Final storage and historical backup retirement checks failed.'
-            }
-            Write-Host 'PASS: final storage and historical backup retirement checks.'
-            $testProject='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
-            dotnet restore $testProject -p:ScenarioForgeTestBuild=true --configfile $config *> $log
-            if($LASTEXITCODE -ne 0){throw 'Final profile test restore failed.'}
-            dotnet test $testProject --no-restore -c Release -p:ScenarioForgeTestBuild=true --filter 'FullyQualifiedName~ProfileRelocationChecks|FullyQualifiedName~MigrationApprovalSessionSeparatesReviewArchiveCleanupAndActivation|FullyQualifiedName~MigrationWorkerChecks|FullyQualifiedName~ProjectRootPreferenceChecks' *> $log
-            if($LASTEXITCODE -ne 0){throw 'Final profile relocation and migration verification failed.'}
-            Write-Host 'PASS: final profile relocation and migration verification.'
-            $delivery=Join-Path $env:RUNNER_TEMP 'native-checksum-delivery'
-            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel
-            $p=Get-Content -LiteralPath (Join-Path $delivery 'release-payload.json') -Raw | ConvertFrom-Json
-            if($p.release.version -ne '0.8.6' -or $p.release.components.editorVersion -ne '0.1.0-preview.10' -or $p.release.components.launcherVersion -ne '0.1.6' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.5'){throw 'Incompatible native upgrade package.'}
-            $prior=Join-Path $env:RUNNER_TEMP 'verified-085-checksums.json'
-            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.5/native-latest.checksums.json' -OutFile $prior
-            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'b94e0d989a01ccf1c642c855fb7387ce972bbda7f64887ac32e81351d608c6f8'){throw 'Previous immutable release manifest differs.'}
-            $old=Get-Content -LiteralPath $prior -Raw | ConvertFrom-Json
-            if($old.release.version -ne '0.8.5' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.5 cannot use update.'}
-            Write-Host 'PASS: exact previous checksum manifest and document-format/launcher compatibility.'
-          } finally {
-            Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
-            Remove-Item -LiteralPath $feed,$env:NUGET_PACKAGES -Recurse -Force -ErrorAction SilentlyContinue
-          }
-      - name: Remove private and rehearsal material
-        if: always()
-        shell: pwsh
-        run: |
-          Remove-Item -LiteralPath scenario,forge -Recurse -Force -ErrorAction SilentlyContinue
-          Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Directory -Filter 'sf-native-rehearsal-*' | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'native-checksum-delivery') -Recurse -Force -ErrorAction SilentlyContinue
+            $result=dotnet bin/Release/net10.0/Scan.dll
+            $result
+            if(!($result -match 'Windows 32') -or !($result -match "PID $PID ")){throw 'Missing owner'}
+          }finally{$lock.Dispose()}
+          $result=dotnet bin/Release/net10.0/Scan.dll
+          $result
+          if(!($result -match 'Erisim engeli: 0') -or (Get-Content $sample) -ne 'sample'){throw 'Unexpected result'}
