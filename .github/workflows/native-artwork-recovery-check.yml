@@ -12,10 +12,10 @@ concurrency:
 jobs:
   verify:
     if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main'
-    runs-on: windows-latest
-    timeout-minutes: 25
+    runs-on: windows-2022
+    timeout-minutes: 50
     env:
-      SCENARIO_SHA: '32b4bdea50874d4ee0aba23076c55117c9cc8cd4'
+      SCENARIO_SHA: '51d1057a6cd6aef4cf2c12a9ca86232a817d16e2'
       FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
     steps:
       - name: Checkout pinned private application revision
@@ -36,9 +36,37 @@ jobs:
           path: forge
           persist-credentials: false
           fetch-depth: 1
+      - name: Checkout pinned public OpenCV source
+        uses: actions/checkout@v5
+        with:
+          repository: opencv/opencv
+          ref: fe38fc608f6acb8b68953438a62305d8318f4fcd
+          path: upstream-opencv
+          persist-credentials: false
+      - name: Checkout pinned public wrapper source
+        uses: actions/checkout@v5
+        with:
+          repository: shimat/opencvsharp
+          ref: f07f79374fe04ba3236a69ab2f451c46a694a281
+          path: upstream-opencvsharp
+          persist-credentials: false
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - name: Build source-pinned artwork runtime bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $nativeLog=Join-Path $env:RUNNER_TEMP 'artwork-native-build-private.log'
+          try {
+            & ./scenario/tools/Build-ArtworkNativeRuntime.ps1 -OpenCvSource upstream-opencv -WrapperSource upstream-opencvsharp -Work (Join-Path $env:RUNNER_TEMP 'sf-artwork-native') *> $nativeLog
+            if($LASTEXITCODE -ne 0){throw 'Native build failed.'}
+            foreach($line in (Get-Content -LiteralPath $nativeLog)){
+              if($line -match '^ARTWORK_CUSTOM_NATIVE sha256=[A-F0-9]{64} bytes=\d+$' -or $line -match '^ARTWORK_RUNTIME_BUNDLE notices=\d+ bytes=\d+$'){Write-Host $line}
+            }
+            Write-Host 'PASS: source-built artwork runtime bundle.'
+          } catch {throw 'Source-built artwork runtime bundle failed; private build log withheld.'}
+          finally {Remove-Item -LiteralPath $nativeLog -Force -ErrorAction SilentlyContinue}
       - name: Compile and run private checks (aggregate results only)
         shell: pwsh
         run: |
@@ -95,7 +123,7 @@ jobs:
             # their shared intermediate files while a native compiler is running.
             Invoke-PrivateDotnet 'Matching and recovery storage regression' @('run','--project','scenario/tests/ScenarioForge.ImageMatchingChecks','-c','Release')
             foreach($line in (Get-Content -LiteralPath $log)){
-              if($line -match '^ARTWORK_SCREENING files=25 eligible=1 coldMs=\d+ warmMs=\d+$'){Write-Host $line}
+              if($line -match '^ARTWORK_SCREENING files=25 eligible=1 coldMs=\d+ warmMs=\d+
             }
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
             $test='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
@@ -106,6 +134,135 @@ jobs:
             $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false')
             Invoke-PrivateDotnet 'Native desktop and test restore' (@('restore',$test,'--configfile',$config)+$nativeFlags+@('-p:RestoreDisableParallel=true'))
             Invoke-PrivateDotnet 'Full native desktop and test compilation' (@('build',$test,'--no-restore','-c','Release')+$nativeFlags+$serial)
+            foreach($output in @('scenario/src/ScenarioForge.Avalonia/bin/Release/net10.0','scenario/tests/ScenarioForge.NativeEditorChecks/bin/Release/net10.0')){
+              $manifest=Get-Content -LiteralPath (Join-Path $output 'artwork-runtime.json') -Raw | ConvertFrom-Json
+              if($manifest.schema -ne 1 -or $manifest.platform -cne 'win-x64' -or $manifest.dllSha256 -cne $env:SF_CUSTOM_OPENCV_SHA256){throw 'Runtime provenance mismatch.'}
+              if((Get-FileHash -LiteralPath (Join-Path $output 'OpenCvSharpExtern.dll')).Hash -cne $manifest.dllSha256){throw 'Consumer runtime hash mismatch.'}
+              foreach($notice in $manifest.notices){
+                if($notice.path -notmatch '^ArtworkRuntimeNotices/' -or $notice.path -match '\.\.') {throw 'Invalid notice path.'}
+                if((Get-FileHash -LiteralPath (Join-Path $output $notice.path)).Hash -cne $notice.sha256){throw 'Consumer notice hash mismatch.'}
+              }
+              if($manifest.notices.Count -lt 7){throw 'Incomplete runtime notices.'}
+              if(Get-ChildItem -LiteralPath $output -File -Recurse -Filter '*ffmpeg*.dll'){throw 'Unexpected FFmpeg runtime in consumer output.'}
+            }
+            Write-Host 'PASS: runtime and notice hashes in both consumer outputs.'
+            New-Item -ItemType Directory -Force -Path $results | Out-Null
+            $env:SF_GALLERY_REAL_RENDER='1'
+            Invoke-PrivateDotnet 'Recovery artwork and gallery command checks' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true','--filter','FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~ArtworkRecoverySessionChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath','--results-directory',$results,'--logger','trx;LogFileName=recovery.trx')
+            [xml]$report=Get-Content -LiteralPath (Join-Path $results 'recovery.trx') -Raw
+            $passed=@($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']"))
+            if($passed.Count -ne 5){throw 'Expected five passing UI/session regression tests.'}
+            Write-Host 'PASS: five UI/session regression tests. No publication.'
+          } finally {
+            Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item Env:SF_GALLERY_REAL_RENDER -ErrorAction SilentlyContinue
+          }
+      - name: Remove checked-out private source
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge') -Recurse -Force -ErrorAction SilentlyContinue
+ -or $line -match '^ARTWORK_NATIVE_SLIM moduleGate=PASS
+            }
+            Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            $test='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
+            # Match the established production build's serialized compiler policy.
+            # Set both native flags globally so direct and transitive Core edges
+            # resolve the same build configuration.
+            $nativeFlags=@('-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true')
+            $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false')
+            Invoke-PrivateDotnet 'Native desktop and test restore' (@('restore',$test,'--configfile',$config)+$nativeFlags+@('-p:RestoreDisableParallel=true'))
+            Invoke-PrivateDotnet 'Full native desktop and test compilation' (@('build',$test,'--no-restore','-c','Release')+$nativeFlags+$serial)
+            foreach($output in @('scenario/src/ScenarioForge.Avalonia/bin/Release/net10.0','scenario/tests/ScenarioForge.NativeEditorChecks/bin/Release/net10.0')){
+              $manifest=Get-Content -LiteralPath (Join-Path $output 'artwork-runtime.json') -Raw | ConvertFrom-Json
+              if($manifest.schema -ne 1 -or $manifest.platform -cne 'win-x64' -or $manifest.dllSha256 -cne $env:SF_CUSTOM_OPENCV_SHA256){throw 'Runtime provenance mismatch.'}
+              if((Get-FileHash -LiteralPath (Join-Path $output 'OpenCvSharpExtern.dll')).Hash -cne $manifest.dllSha256){throw 'Consumer runtime hash mismatch.'}
+              foreach($notice in $manifest.notices){
+                if($notice.path -notmatch '^ArtworkRuntimeNotices/' -or $notice.path -match '\.\.') {throw 'Invalid notice path.'}
+                if((Get-FileHash -LiteralPath (Join-Path $output $notice.path)).Hash -cne $notice.sha256){throw 'Consumer notice hash mismatch.'}
+              }
+              if($manifest.notices.Count -lt 7){throw 'Incomplete runtime notices.'}
+              if(Get-ChildItem -LiteralPath $output -File -Recurse -Filter '*ffmpeg*.dll'){throw 'Unexpected FFmpeg runtime in consumer output.'}
+            }
+            Write-Host 'PASS: runtime and notice hashes in both consumer outputs.'
+            New-Item -ItemType Directory -Force -Path $results | Out-Null
+            $env:SF_GALLERY_REAL_RENDER='1'
+            Invoke-PrivateDotnet 'Recovery artwork and gallery command checks' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true','--filter','FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~ArtworkRecoverySessionChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath','--results-directory',$results,'--logger','trx;LogFileName=recovery.trx')
+            [xml]$report=Get-Content -LiteralPath (Join-Path $results 'recovery.trx') -Raw
+            $passed=@($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']"))
+            if($passed.Count -ne 5){throw 'Expected five passing UI/session regression tests.'}
+            Write-Host 'PASS: five UI/session regression tests. No publication.'
+          } finally {
+            Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item Env:SF_GALLERY_REAL_RENDER -ErrorAction SilentlyContinue
+          }
+      - name: Remove checked-out private source
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge') -Recurse -Force -ErrorAction SilentlyContinue
+ -or $line -match '^ARTWORK_NATIVE_LOADED sha256=[A-F0-9]{64} bytes=\d+
+            }
+            Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            $test='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
+            # Match the established production build's serialized compiler policy.
+            # Set both native flags globally so direct and transitive Core edges
+            # resolve the same build configuration.
+            $nativeFlags=@('-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true')
+            $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false')
+            Invoke-PrivateDotnet 'Native desktop and test restore' (@('restore',$test,'--configfile',$config)+$nativeFlags+@('-p:RestoreDisableParallel=true'))
+            Invoke-PrivateDotnet 'Full native desktop and test compilation' (@('build',$test,'--no-restore','-c','Release')+$nativeFlags+$serial)
+            foreach($output in @('scenario/src/ScenarioForge.Avalonia/bin/Release/net10.0','scenario/tests/ScenarioForge.NativeEditorChecks/bin/Release/net10.0')){
+              $manifest=Get-Content -LiteralPath (Join-Path $output 'artwork-runtime.json') -Raw | ConvertFrom-Json
+              if($manifest.schema -ne 1 -or $manifest.platform -cne 'win-x64' -or $manifest.dllSha256 -cne $env:SF_CUSTOM_OPENCV_SHA256){throw 'Runtime provenance mismatch.'}
+              if((Get-FileHash -LiteralPath (Join-Path $output 'OpenCvSharpExtern.dll')).Hash -cne $manifest.dllSha256){throw 'Consumer runtime hash mismatch.'}
+              foreach($notice in $manifest.notices){
+                if($notice.path -notmatch '^ArtworkRuntimeNotices/' -or $notice.path -match '\.\.') {throw 'Invalid notice path.'}
+                if((Get-FileHash -LiteralPath (Join-Path $output $notice.path)).Hash -cne $notice.sha256){throw 'Consumer notice hash mismatch.'}
+              }
+              if($manifest.notices.Count -lt 7){throw 'Incomplete runtime notices.'}
+              if(Get-ChildItem -LiteralPath $output -File -Recurse -Filter '*ffmpeg*.dll'){throw 'Unexpected FFmpeg runtime in consumer output.'}
+            }
+            Write-Host 'PASS: runtime and notice hashes in both consumer outputs.'
+            New-Item -ItemType Directory -Force -Path $results | Out-Null
+            $env:SF_GALLERY_REAL_RENDER='1'
+            Invoke-PrivateDotnet 'Recovery artwork and gallery command checks' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true','--filter','FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~ArtworkRecoverySessionChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath','--results-directory',$results,'--logger','trx;LogFileName=recovery.trx')
+            [xml]$report=Get-Content -LiteralPath (Join-Path $results 'recovery.trx') -Raw
+            $passed=@($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']"))
+            if($passed.Count -ne 5){throw 'Expected five passing UI/session regression tests.'}
+            Write-Host 'PASS: five UI/session regression tests. No publication.'
+          } finally {
+            Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item Env:SF_GALLERY_REAL_RENDER -ErrorAction SilentlyContinue
+          }
+      - name: Remove checked-out private source
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge') -Recurse -Force -ErrorAction SilentlyContinue
+){Write-Host $line}
+            }
+            Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            $test='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
+            # Match the established production build's serialized compiler policy.
+            # Set both native flags globally so direct and transitive Core edges
+            # resolve the same build configuration.
+            $nativeFlags=@('-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true')
+            $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false')
+            Invoke-PrivateDotnet 'Native desktop and test restore' (@('restore',$test,'--configfile',$config)+$nativeFlags+@('-p:RestoreDisableParallel=true'))
+            Invoke-PrivateDotnet 'Full native desktop and test compilation' (@('build',$test,'--no-restore','-c','Release')+$nativeFlags+$serial)
+            foreach($output in @('scenario/src/ScenarioForge.Avalonia/bin/Release/net10.0','scenario/tests/ScenarioForge.NativeEditorChecks/bin/Release/net10.0')){
+              $manifest=Get-Content -LiteralPath (Join-Path $output 'artwork-runtime.json') -Raw | ConvertFrom-Json
+              if($manifest.schema -ne 1 -or $manifest.platform -cne 'win-x64' -or $manifest.dllSha256 -cne $env:SF_CUSTOM_OPENCV_SHA256){throw 'Runtime provenance mismatch.'}
+              if((Get-FileHash -LiteralPath (Join-Path $output 'OpenCvSharpExtern.dll')).Hash -cne $manifest.dllSha256){throw 'Consumer runtime hash mismatch.'}
+              foreach($notice in $manifest.notices){
+                if($notice.path -notmatch '^ArtworkRuntimeNotices/' -or $notice.path -match '\.\.') {throw 'Invalid notice path.'}
+                if((Get-FileHash -LiteralPath (Join-Path $output $notice.path)).Hash -cne $notice.sha256){throw 'Consumer notice hash mismatch.'}
+              }
+              if($manifest.notices.Count -lt 7){throw 'Incomplete runtime notices.'}
+              if(Get-ChildItem -LiteralPath $output -File -Recurse -Filter '*ffmpeg*.dll'){throw 'Unexpected FFmpeg runtime in consumer output.'}
+            }
+            Write-Host 'PASS: runtime and notice hashes in both consumer outputs.'
             New-Item -ItemType Directory -Force -Path $results | Out-Null
             $env:SF_GALLERY_REAL_RENDER='1'
             Invoke-PrivateDotnet 'Recovery artwork and gallery command checks' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true','--filter','FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~ArtworkRecoverySessionChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath','--results-directory',$results,'--logger','trx;LogFileName=recovery.trx')
