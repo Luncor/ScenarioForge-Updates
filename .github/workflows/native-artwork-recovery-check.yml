@@ -1,0 +1,97 @@
+name: Native artwork recovery integration check
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/native-artwork-recovery-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-artwork-recovery-check
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      SCENARIO_SHA: 'a25945ec9ef49501611c99dba55b3c346ab5616d'
+      FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
+    steps:
+      - name: Checkout pinned private application revision
+        uses: actions/checkout@v5
+        with:
+          repository: Luncor/ScenarioForge
+          ref: ${{ env.SCENARIO_SHA }}
+          token: ${{ secrets.SOURCE_READ_TOKEN }}
+          path: scenario
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Checkout pinned private editor revision
+        uses: actions/checkout@v5
+        with:
+          repository: Luncor/ForgeRichEditor
+          ref: ${{ env.FORGE_SHA }}
+          token: ${{ secrets.FORGE_SOURCE_READ_TOKEN }}
+          path: forge
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compile and run private checks (aggregate results only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((git -C scenario rev-parse HEAD).Trim() -cne $env:SCENARIO_SHA -or (git -C forge rev-parse HEAD).Trim() -cne $env:FORGE_SHA) { throw 'Pinned revision mismatch.' }
+          [xml]$props=Get-Content -LiteralPath 'scenario/src/NativeRelease.props' -Raw
+          $version=$props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorPackageVersion').InnerText
+          if ($props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorSourceRevision').InnerText -cne $env:FORGE_SHA -or $version -cne '0.1.0-preview.10') { throw 'Editor provenance mismatch.' }
+          $log=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private.log'
+          $feed=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private-feed'
+          $env:NUGET_PACKAGES=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private-packages'
+          $config=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private.config'
+          $results=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private-results'
+          function Invoke-PrivateDotnet([string]$Label,[string[]]$Arguments) {
+            dotnet @Arguments *> $log
+            $code=$LASTEXITCODE
+            if($code -ne 0) {
+              foreach($diagnostic in @(Get-Content -LiteralPath $log | ForEach-Object {
+                if($_ -match '\berror\s+((?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5})\s*:'){$Matches[1]}
+              } | Group-Object | Sort-Object Name)) {
+                Write-Host ("Diagnostic: "+$diagnostic.Name+" ("+$diagnostic.Count+")")
+              }
+              throw "$Label failed (private diagnostics withheld)."
+            }
+            Write-Host "PASS: $Label"
+          }
+          try {
+            foreach($project in @('forge/src/ForgeRichEditor.Core/ForgeRichEditor.Core.csproj','forge/upstream/src/AvaloniaRichEditor/AvaloniaRichEditor.csproj','forge/src/ForgeRichEditor.Avalonia/ForgeRichEditor.Avalonia.csproj')){
+              Invoke-PrivateDotnet 'Pinned editor package' @('pack',$project,'-c','Release','-o',$feed,'-p:ForgeIntegrationPack=true')
+            }
+            foreach($id in @('ForgeRichEditor.Core','ForgeRichEditor.Engine','ForgeRichEditor.Avalonia')){
+              if(!(Test-Path (Join-Path $feed "$id.$version.nupkg"))){throw 'Pinned editor package missing.'}
+            }
+            $escaped=[System.Security.SecurityElement]::Escape($feed)
+            @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
+            $test='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
+            Invoke-PrivateDotnet 'Native desktop and test restore' @('restore',$test,'-p:ScenarioForgeTestBuild=true','--configfile',$config)
+            Invoke-PrivateDotnet 'Full native desktop and test compilation' @('build',$test,'--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true')
+            Invoke-PrivateDotnet 'Matching and recovery storage regression' @('run','--project','scenario/tests/ScenarioForge.ImageMatchingChecks','-c','Release')
+            Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            New-Item -ItemType Directory -Force -Path $results | Out-Null
+            $env:SF_GALLERY_REAL_RENDER='1'
+            Invoke-PrivateDotnet 'Recovery artwork and gallery command checks' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','--filter','FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath','--results-directory',$results,'--logger','trx;LogFileName=recovery.trx')
+            [xml]$report=Get-Content -LiteralPath (Join-Path $results 'recovery.trx') -Raw
+            $passed=@($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']"))
+            if($passed.Count -ne 4){throw 'Expected four passing UI regression tests.'}
+            Write-Host 'PASS: four UI regression tests. No publication.'
+          } finally {
+            Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item Env:SF_GALLERY_REAL_RENDER -ErrorAction SilentlyContinue
+          }
+      - name: Remove checked-out private source
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge') -Recurse -Force -ErrorAction SilentlyContinue
