@@ -95,7 +95,9 @@ jobs:
             # their shared intermediate files while a native compiler is running.
             Invoke-PrivateDotnet 'Matching and recovery storage regression' @('run','--project','scenario/tests/ScenarioForge.ImageMatchingChecks','-c','Release')
             foreach($line in (Get-Content -LiteralPath $log)){
-              if($line -match '^ARTWORK_SCREENING files=25 eligible=1 coldMs=\d+ warmMs=\d+ @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+              if($line -match '^ARTWORK_SCREENING files=25 eligible=1 coldMs=\d+ warmMs=\d+$'){Write-Host $line}
+            }
+            Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
             $test='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
             # Match the established production build's serialized compiler policy.
             # Set both native flags globally so direct and transitive Core edges
@@ -111,33 +113,6 @@ jobs:
             $passed=@($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']"))
             if($passed.Count -ne 5){throw 'Expected five passing UI/session regression tests.'}
             Write-Host 'PASS: five UI/session regression tests. No publication.'
-          } finally {
-            Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
-            Remove-Item Env:SF_GALLERY_REAL_RENDER -ErrorAction SilentlyContinue
-          }
-      - name: Remove checked-out private source
-        if: always()
-        shell: pwsh
-        run: |
-          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge') -Recurse -Force -ErrorAction SilentlyContinue
-){Write-Host $line}
-            }
-            Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
-            $test='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
-            # Match the established production build's serialized compiler policy.
-            # Set both native flags globally so direct and transitive Core edges
-            # resolve the same build configuration.
-            $nativeFlags=@('-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true')
-            $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false')
-            Invoke-PrivateDotnet 'Native desktop and test restore' (@('restore',$test,'--configfile',$config)+$nativeFlags+@('-p:RestoreDisableParallel=true'))
-            Invoke-PrivateDotnet 'Full native desktop and test compilation' (@('build',$test,'--no-restore','-c','Release')+$nativeFlags+$serial)
-            New-Item -ItemType Directory -Force -Path $results | Out-Null
-            $env:SF_GALLERY_REAL_RENDER='1'
-            Invoke-PrivateDotnet 'Recovery artwork and gallery command checks' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true','--filter','FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath','--results-directory',$results,'--logger','trx;LogFileName=recovery.trx')
-            [xml]$report=Get-Content -LiteralPath (Join-Path $results 'recovery.trx') -Raw
-            $passed=@($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']"))
-            if($passed.Count -ne 4){throw 'Expected four passing UI regression tests.'}
-            Write-Host 'PASS: four UI regression tests. No publication.'
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
             Remove-Item Env:SF_GALLERY_REAL_RENDER -ErrorAction SilentlyContinue
