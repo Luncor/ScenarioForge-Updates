@@ -12,8 +12,8 @@ concurrency:
 jobs:
   package:
     if: github.repository == 'Luncor/ScenarioForge-Updates' && github.ref == 'refs/heads/main'
-    runs-on: windows-latest
-    timeout-minutes: 60
+    runs-on: windows-2022
+    timeout-minutes: 75
     env:
       SCENARIO_SHA: '5c41d88026e94e4156eeda143c262c79bfe1cb59'
       FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
@@ -64,9 +64,47 @@ jobs:
             if($errors.Count -ne 0){throw ('PowerShell parser rejected '+$script+': '+(($errors | ForEach-Object {$_.Message}) -join '; '))}
           }
           Write-Host 'PASS: production PowerShell syntax.'
+      - name: Detect source-built runtime requirement
+        id: artwork-runtime
+        shell: pwsh
+        run: |
+          $required=Test-Path -LiteralPath 'scenario/src/ArtworkNativeRuntime.props' -PathType Leaf
+          if($required -and !(Test-Path -LiteralPath 'scenario/tools/Build-ArtworkNativeRuntime.ps1' -PathType Leaf)){throw 'Required native runtime build script missing.'}
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("required="+$required.ToString().ToLowerInvariant())
+      - name: Checkout pinned public OpenCV source
+        if: steps.artwork-runtime.outputs.required == 'true'
+        uses: actions/checkout@v5
+        with:
+          repository: opencv/opencv
+          ref: fe38fc608f6acb8b68953438a62305d8318f4fcd
+          path: upstream-opencv
+          persist-credentials: false
+      - name: Checkout pinned public wrapper source
+        if: steps.artwork-runtime.outputs.required == 'true'
+        uses: actions/checkout@v5
+        with:
+          repository: shimat/opencvsharp
+          ref: f07f79374fe04ba3236a69ab2f451c46a694a281
+          path: upstream-opencvsharp
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Build source-pinned artwork runtime bundle
+        if: steps.artwork-runtime.outputs.required == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $nativeLog=Join-Path $env:RUNNER_TEMP 'artwork-native-build-private.log'
+          try {
+            & ./scenario/tools/Build-ArtworkNativeRuntime.ps1 -OpenCvSource upstream-opencv -WrapperSource upstream-opencvsharp -Work (Join-Path $env:RUNNER_TEMP 'sf-artwork-native') *> $nativeLog
+            if($LASTEXITCODE -ne 0){throw 'Native build failed.'}
+            foreach($line in (Get-Content -LiteralPath $nativeLog)){
+              if($line -match '^ARTWORK_CUSTOM_NATIVE sha256=[A-F0-9]{64} bytes=\d+$' -or $line -match '^ARTWORK_RUNTIME_BUNDLE notices=\d+ bytes=\d+$'){Write-Host $line}
+            }
+            Write-Host 'PASS: source-built artwork runtime bundle.'
+          } catch {throw 'Source-built artwork runtime bundle failed; private build log withheld.'}
+          finally {Remove-Item -LiteralPath $nativeLog -Force -ErrorAction SilentlyContinue}
       - name: Prepare Rust speech helper toolchain
         shell: pwsh
         run: |
@@ -115,10 +153,17 @@ jobs:
               throw 'Final storage and historical backup retirement checks failed.'
             }
             Write-Host 'PASS: final storage and historical backup retirement checks.'
+            if(Test-Path -LiteralPath 'scenario/src/ArtworkNativeRuntime.props'){
+              & ./scenario/tools/Test-ArtworkRuntimeBundle.ps1 -Root $env:SF_ARTWORK_RUNTIME_DIR -ExpectedDllSha256 $env:SF_CUSTOM_OPENCV_SHA256 *> $log
+              if($LASTEXITCODE -ne 0){throw 'Artwork runtime rejection checks failed.'}
+              dotnet run --project scenario/tests/ScenarioForge.ImageMatchingChecks -c Release *> $log
+              if($LASTEXITCODE -ne 0){throw 'Artwork recovery regression failed.'}
+              Write-Host 'PASS: artwork runtime, matching and recovery regressions.'
+            }
             $testProject='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
-            dotnet restore $testProject -p:ScenarioForgeTestBuild=true --configfile $config *> $log
+            dotnet restore $testProject -p:ScenarioForgeTestBuild=true -p:ScenarioForgeNativeBuild=true -p:RestoreDisableParallel=true --configfile $config *> $log
             if($LASTEXITCODE -ne 0){throw 'Final profile test restore failed.'}
-            dotnet test $testProject --no-restore -c Release -p:ScenarioForgeTestBuild=true --filter 'FullyQualifiedName~ProfileRelocationChecks|FullyQualifiedName~MigrationApprovalSessionSeparatesReviewArchiveCleanupAndActivation|FullyQualifiedName~MigrationWorkerChecks|FullyQualifiedName~ProjectRootPreferenceChecks' *> $log
+            dotnet test $testProject --no-restore -c Release -p:ScenarioForgeTestBuild=true -p:ScenarioForgeNativeBuild=true --disable-build-servers -m:1 -p:BuildInParallel=false -p:UseSharedCompilation=false --filter 'FullyQualifiedName~ProfileRelocationChecks|FullyQualifiedName~MigrationApprovalSessionSeparatesReviewArchiveCleanupAndActivation|FullyQualifiedName~MigrationWorkerChecks|FullyQualifiedName~ProjectRootPreferenceChecks|FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~ArtworkRecoverySessionChecks' *> $log
             if($LASTEXITCODE -ne 0){throw 'Final profile relocation and migration verification failed.'}
             Write-Host 'PASS: final profile relocation and migration verification.'
             $delivery=Join-Path $env:RUNNER_TEMP 'native-checksum-delivery'

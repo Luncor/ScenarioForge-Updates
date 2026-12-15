@@ -26,8 +26,8 @@ permissions:
 jobs:
   package:
     if: inputs.source_sha != '' || contains(github.event.head_commit.message, '[native-production-package]')
-    runs-on: windows-latest
-    timeout-minutes: 45
+    runs-on: windows-2022
+    timeout-minutes: 75
     env:
       SCENARIO_SHA: ${{ inputs.source_sha || 'de37252bba5d7f4cf68aaf9d2913a7bc287e030f' }}
       FORGE_SHA: ${{ inputs.forge_sha || 'c17e6709802c5c407b29c6f4ef3830996b8fd1ee' }}
@@ -78,9 +78,47 @@ jobs:
             if($errors.Count -ne 0){throw ('PowerShell parser rejected '+$script+': '+(($errors | ForEach-Object {$_.Message}) -join '; '))}
           }
           Write-Host 'PASS: production PowerShell syntax.'
+      - name: Detect source-built runtime requirement
+        id: artwork-runtime
+        shell: pwsh
+        run: |
+          $required=Test-Path -LiteralPath 'scenario/src/ArtworkNativeRuntime.props' -PathType Leaf
+          if($required -and !(Test-Path -LiteralPath 'scenario/tools/Build-ArtworkNativeRuntime.ps1' -PathType Leaf)){throw 'Required native runtime build script missing.'}
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("required="+$required.ToString().ToLowerInvariant())
+      - name: Checkout pinned public OpenCV source
+        if: steps.artwork-runtime.outputs.required == 'true'
+        uses: actions/checkout@v5
+        with:
+          repository: opencv/opencv
+          ref: fe38fc608f6acb8b68953438a62305d8318f4fcd
+          path: upstream-opencv
+          persist-credentials: false
+      - name: Checkout pinned public wrapper source
+        if: steps.artwork-runtime.outputs.required == 'true'
+        uses: actions/checkout@v5
+        with:
+          repository: shimat/opencvsharp
+          ref: f07f79374fe04ba3236a69ab2f451c46a694a281
+          path: upstream-opencvsharp
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Build source-pinned artwork runtime bundle
+        if: steps.artwork-runtime.outputs.required == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $nativeLog=Join-Path $env:RUNNER_TEMP 'artwork-native-build-private.log'
+          try {
+            & ./scenario/tools/Build-ArtworkNativeRuntime.ps1 -OpenCvSource upstream-opencv -WrapperSource upstream-opencvsharp -Work (Join-Path $env:RUNNER_TEMP 'sf-artwork-native') *> $nativeLog
+            if($LASTEXITCODE -ne 0){throw 'Native build failed.'}
+            foreach($line in (Get-Content -LiteralPath $nativeLog)){
+              if($line -match '^ARTWORK_CUSTOM_NATIVE sha256=[A-F0-9]{64} bytes=\d+$' -or $line -match '^ARTWORK_RUNTIME_BUNDLE notices=\d+ bytes=\d+$'){Write-Host $line}
+            }
+            Write-Host 'PASS: source-built artwork runtime bundle.'
+          } catch {throw 'Source-built artwork runtime bundle failed; private build log withheld.'}
+          finally {Remove-Item -LiteralPath $nativeLog -Force -ErrorAction SilentlyContinue}
       - name: Prepare Rust speech helper toolchain
         shell: pwsh
         run: |
