@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: 'ab680f5de7f3d58bd09426633744d4265c4626df'
+      SCENARIO_SHA: 'b9e7391de70c06b531e825d523b0d977b946c24d'
       FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
     steps:
       - name: Verify exact approved candidate revision and required private inputs
@@ -170,4 +170,4 @@ jobs:
       - name: Verify exact packages and publish automatic channel
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/native_release.py publish-checksums delivery 0.8.6 ab680f5de7f3d58bd09426633744d4265c4626df a4edc31e1b094f17bf85ff9d182fb4619930392f unused
+        run: python3 tools/native_release.py publish-checksums delivery 0.8.6 b9e7391de70c06b531e825d523b0d977b946c24d a4edc31e1b094f17bf85ff9d182fb4619930392f unused
