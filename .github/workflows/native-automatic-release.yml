@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 75
     env:
-      SCENARIO_SHA: 'bfe86548117f795187af921e3b41f56b40533fa3'
+      SCENARIO_SHA: 'e7dd3fe455913a44ec2127f75b8fbc3c30b9be32'
       FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
     steps:
       - name: Verify exact approved candidate revision and required private inputs
@@ -147,7 +147,7 @@ jobs:
             $escaped=[Security.SecurityElement]::Escape($feed)
             @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
             if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe package runner.'}
-            # 0.8.8 preserves the document format and adds explicitly approved artwork recovery.
+            # 0.8.9 preserves the document format and adds artwork recovery diagnostics.
             # Do not repeat WPF conversion or deliver CI rehearsal binaries.
             dotnet run --project scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj -c Release *> $log
             if($LASTEXITCODE -ne 0){
@@ -187,12 +187,12 @@ jobs:
             $delivery=Join-Path $env:RUNNER_TEMP 'native-checksum-delivery'
             & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel
             $p=Get-Content -LiteralPath (Join-Path $delivery 'release-payload.json') -Raw | ConvertFrom-Json
-            if($p.release.version -ne '0.8.8' -or $p.release.components.editorVersion -ne '0.1.0-preview.10' -or $p.release.components.launcherVersion -ne '0.1.7' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.7'){throw 'Incompatible native upgrade package.'}
-            $prior=Join-Path $env:RUNNER_TEMP 'verified-087-checksums.json'
-            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.7/native-latest.checksums.json' -OutFile $prior
-            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne '76aadd127543ce46139ef7f1413c1c8ea69cab80bb373520ae75924a967ae6e5'){throw 'Previous immutable release manifest differs.'}
+            if($p.release.version -ne '0.8.9' -or $p.release.components.editorVersion -ne '0.1.0-preview.10' -or $p.release.components.launcherVersion -ne '0.1.7' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.7'){throw 'Incompatible native upgrade package.'}
+            $prior=Join-Path $env:RUNNER_TEMP 'verified-088-checksums.json'
+            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.8/native-latest.checksums.json' -OutFile $prior
+            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne '9b1d8d4fd8138d501b8a5548647577c29aa669ec91b54421825b06b9eed27c01'){throw 'Previous immutable release manifest differs.'}
             $old=Get-Content -LiteralPath $prior -Raw | ConvertFrom-Json
-            if($old.release.version -ne '0.8.7' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.7 cannot use update.'}
+            if($old.release.version -ne '0.8.8' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.8 cannot use update.'}
             Write-Host 'PASS: exact previous checksum manifest and document-format/launcher compatibility.'
           } finally {
             Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
@@ -233,4 +233,4 @@ jobs:
       - name: Verify exact packages and publish automatic channel
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/native_release.py publish-checksums delivery 0.8.8 bfe86548117f795187af921e3b41f56b40533fa3 a4edc31e1b094f17bf85ff9d182fb4619930392f unused
+        run: python3 tools/native_release.py publish-checksums delivery 0.8.9 e7dd3fe455913a44ec2127f75b8fbc3c30b9be32 a4edc31e1b094f17bf85ff9d182fb4619930392f unused
