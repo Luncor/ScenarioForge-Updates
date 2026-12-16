@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '126c549b0a1a97b07b78a982412320a70c2dd0d7'
+      SCENARIO_SHA: 'c083cfde8aa2e99656169564a3366b6809564622'
       FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
     steps:
       - name: Checkout pinned private application revision
@@ -123,7 +123,7 @@ jobs:
             # their shared intermediate files while a native compiler is running.
             Invoke-PrivateDotnet 'Matching and recovery storage regression' @('run','--project','scenario/tests/ScenarioForge.ImageMatchingChecks','-c','Release')
             foreach($line in (Get-Content -LiteralPath $log)){
-              if($line -match '^ARTWORK_SCREENING files=25 eligible=1 coldMs=\d+ warmMs=\d+$' -or $line -match '^ARTWORK_LOSSY_WEBP coldWarm=PASS diagnostics=PASS$' -or $line -match '^ARTWORK_NATIVE_SLIM moduleGate=PASS$' -or $line -match '^ARTWORK_NATIVE_LOADED sha256=[A-F0-9]{64} bytes=\d+$'){Write-Host $line}
+              if($line -match '^ARTWORK_SCREENING files=25 eligible=1 coldMs=\d+ warmMs=\d+$' -or $line -match '^ARTWORK_LOSSY_WEBP coldWarm=PASS diagnostics=PASS$' -or $line -match '^ARTWORK_BULK_REVIEW cards=200 found=25 selection=PASS$' -or $line -match '^ARTWORK_LEGACY provenance=PASS identical=PASS$' -or $line -match '^ARTWORK_NATIVE_SLIM moduleGate=PASS$' -or $line -match '^ARTWORK_NATIVE_LOADED sha256=[A-F0-9]{64} bytes=\d+$'){Write-Host $line}
             }
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
             $test='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
@@ -151,8 +151,8 @@ jobs:
             Invoke-PrivateDotnet 'Recovery artwork and gallery command checks' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true','--filter','FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~ArtworkRecoverySessionChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath','--results-directory',$results,'--logger','trx;LogFileName=recovery.trx')
             [xml]$report=Get-Content -LiteralPath (Join-Path $results 'recovery.trx') -Raw
             $passed=@($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']"))
-            if($passed.Count -ne 6){throw 'Expected six passing UI/session regression tests.'}
-            Write-Host 'PASS: six UI/session regression tests. No publication.'
+            if($passed.Count -ne 8){throw 'Expected eight passing UI/session regression tests.'}
+            Write-Host 'PASS: eight UI/session regression tests. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
