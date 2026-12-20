@@ -15,8 +15,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 75
     env:
-      SCENARIO_SHA: 'c00f11c55e7d5c07a7bea415172a99c744edbae5'
-      FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
+      SCENARIO_SHA: '078cc0b22cf7a630aa3158e8900c7f029f628616'
+      FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Verify exact approved candidate revision and required private inputs
         shell: pwsh
@@ -69,7 +69,7 @@ jobs:
         shell: pwsh
         run: |
           $required=Test-Path -LiteralPath 'scenario/src/ArtworkNativeRuntime.props' -PathType Leaf
-          if(!$required){throw '0.8.11 requires the approved artwork runtime build.'}
+          if(!$required){throw '0.8.12 requires the approved artwork runtime build.'}
           if($required -and !(Test-Path -LiteralPath 'scenario/tools/Build-ArtworkNativeRuntime.ps1' -PathType Leaf)){throw 'Required native runtime build script missing.'}
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("required="+$required.ToString().ToLowerInvariant())
       - name: Checkout pinned public OpenCV source
@@ -147,7 +147,7 @@ jobs:
             $escaped=[Security.SecurityElement]::Escape($feed)
             @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
             if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe package runner.'}
-            # 0.8.11 preserves the document format and improves bulk artwork recovery.
+            # 0.8.12 preserves the document format and upgrades the editor and module settings.
             # Do not repeat WPF conversion or deliver CI rehearsal binaries.
             dotnet run --project scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj -c Release *> $log
             if($LASTEXITCODE -ne 0){
@@ -181,18 +181,18 @@ jobs:
             dotnet restore $testProject -p:ScenarioForgeTestBuild=true -p:ScenarioForgeNativeBuild=true -p:RestoreDisableParallel=true --configfile $config *> $log
             if($LASTEXITCODE -ne 0){throw 'Final profile test restore failed.'}
             $env:SF_GALLERY_REAL_RENDER='1'
-            dotnet test $testProject --no-restore -c Release -p:ScenarioForgeTestBuild=true -p:ScenarioForgeNativeBuild=true --disable-build-servers -m:1 -p:BuildInParallel=false -p:UseSharedCompilation=false --filter 'FullyQualifiedName~ProfileRelocationChecks|FullyQualifiedName~MigrationApprovalSessionSeparatesReviewArchiveCleanupAndActivation|FullyQualifiedName~MigrationWorkerChecks|FullyQualifiedName~ProjectRootPreferenceChecks|FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~ArtworkRecoverySessionChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath' *> $log
+            dotnet test $testProject --no-restore -c Release -p:ScenarioForgeTestBuild=true -p:ScenarioForgeNativeBuild=true --disable-build-servers -m:1 -p:BuildInParallel=false -p:UseSharedCompilation=false --filter 'FullyQualifiedName~EditorModuleSettingsChecks|FullyQualifiedName~ProfileRelocationChecks|FullyQualifiedName~MigrationApprovalSessionSeparatesReviewArchiveCleanupAndActivation|FullyQualifiedName~MigrationWorkerChecks|FullyQualifiedName~ProjectRootPreferenceChecks|FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~ArtworkRecoverySessionChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath' *> $log
             if($LASTEXITCODE -ne 0){throw 'Final profile relocation and migration verification failed.'}
             Write-Host 'PASS: final profile relocation and migration verification.'
             $delivery=Join-Path $env:RUNNER_TEMP 'native-checksum-delivery'
             & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel
             $p=Get-Content -LiteralPath (Join-Path $delivery 'release-payload.json') -Raw | ConvertFrom-Json
-            if($p.release.version -ne '0.8.11' -or $p.release.components.editorVersion -ne '0.1.0-preview.10' -or $p.release.components.launcherVersion -ne '0.1.7' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.7'){throw 'Incompatible native upgrade package.'}
-            $prior=Join-Path $env:RUNNER_TEMP 'verified-0810-checksums.json'
-            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.10/native-latest.checksums.json' -OutFile $prior
-            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne '94baa0f2de9a954b92ad0c122ec168c5b4a8c82254bda568c54280f9d159755b'){throw 'Previous immutable release manifest differs.'}
+            if($p.release.version -ne '0.8.12' -or $p.release.components.editorVersion -ne '0.1.0-preview.11' -or $p.release.components.launcherVersion -ne '0.1.7' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.7'){throw 'Incompatible native upgrade package.'}
+            $prior=Join-Path $env:RUNNER_TEMP 'verified-0811-checksums.json'
+            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.11/native-latest.checksums.json' -OutFile $prior
+            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne '81c4a509e54d30eb5ba9cfe1de77052bc79938d4717e2c61715942f08728159e'){throw 'Previous immutable release manifest differs.'}
             $old=Get-Content -LiteralPath $prior -Raw | ConvertFrom-Json
-            if($old.release.version -ne '0.8.10' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.10 cannot use update.'}
+            if($old.release.version -ne '0.8.11' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.11 cannot use update.'}
             Write-Host 'PASS: exact previous checksum manifest and document-format/launcher compatibility.'
           } finally {
             Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
@@ -233,4 +233,4 @@ jobs:
       - name: Verify exact packages and publish automatic channel
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/native_release.py publish-checksums delivery 0.8.11 c00f11c55e7d5c07a7bea415172a99c744edbae5 a4edc31e1b094f17bf85ff9d182fb4619930392f unused
+        run: python3 tools/native_release.py publish-checksums delivery 0.8.12 078cc0b22cf7a630aa3158e8900c7f029f628616 cf7412edea9f9668d0e0b5cefdd0abca3745506a unused
