@@ -228,11 +228,21 @@ def publish_draft(r):
     require(not r["draft"],"Release not published")
     return r
 
+def mark_checksum_version_latest(r, tag):
+    # Only a fully verified, published versioned checksum release can be Latest.
+    require(re.fullmatch(r"native-v\d+\.\d+\.\d+",tag) is not None,"Latest requires a versioned native release")
+    r=get_release(r["id"],tag)
+    require(not r["draft"] and not r["prerelease"],"Latest requires a published stable release")
+    updated=api(f"repos/{REPO}/releases/{r['id']}","PATCH",{"make_latest":"true"})
+    require(updated["id"]==r["id"] and updated["tag_name"]==tag,"Latest update identity mismatch")
+    latest=api(f"repos/{REPO}/releases/latest")
+    require(latest["id"]==r["id"] and latest["tag_name"]==tag,"Latest release verification failed")
+
 def publish(folder,expected,envelope):
     payload,p,names=check_packages(folder,expected)
     require(verify(envelope.read_bytes())==payload,"Signed payload differs from build")
     v=p["release"]["version"]; tag="native-v"+v; stable=find_release("native-stable")
-    # The WPF updater uses releases/latest/download/latest.json. NEVER mark native latest.
+    # Historical signed channel is separate and must not change GitHub Latest.
     prior=None
     if stable and MANIFEST in assets(stable):
         with tempfile.TemporaryDirectory(prefix="sf-stable-") as d:
@@ -277,9 +287,7 @@ def publish(folder,expected,envelope):
     stable=publish_draft(stable)
     with tempfile.TemporaryDirectory(prefix="sf-final-") as d:
         require(verify(download_asset(stable,MANIFEST,pathlib.Path(d)).read_bytes())==payload,"Published stable manifest differs")
-    latest=api(f"repos/{REPO}/releases/latest")
-    require(not latest["tag_name"].startswith("native-"),"Legacy latest release was displaced")
-    print("PASS: versioned native packages and signed stable feed verified. WPF latest untouched.")
+    print("PASS: versioned native packages and signed stable feed verified; GitHub Latest unchanged.")
 
 def prepare_deltas(prior, current, folder, work):
     """Only the immediately preceding stable version is used as a base."""
@@ -301,7 +309,7 @@ def prepare_deltas(prior, current, folder, work):
     return patches
 
 def publish_checksums(folder, expected):
-    # Separate explicit channel; never touch the existing signed feed or WPF latest.
+    # Separate explicit channel; never touch the existing signed feed.
     payload,p,names=check_packages(folder,expected,checksum_channel=True)
     v=p["release"]["version"]
     require(version(v)>=version("0.8.2"),"Checksum channel starts at 0.8.2")
@@ -348,9 +356,9 @@ def publish_checksums(folder, expected):
         else: ensure_asset(stable,manifest)
         stable=publish_draft(stable)
         check_remote(stable,manifest)
-    latest=api(f"repos/{REPO}/releases/latest")
-    require(not latest["tag_name"].startswith("native-"),"Legacy latest release displaced")
-    print("PASS: automatic native package publication and checksum feed verified; signed and WPF feeds untouched.")
+    # Update the human-facing label only after the version and stable feed are verified.
+    mark_checksum_version_latest(r,tag)
+    print("PASS: automatic native package publication, checksum feed and GitHub Latest verified; signed and WPF assets untouched.")
 
 def selftest():
     key=openssl(["genpkey","-algorithm","EC","-pkeyopt","ec_paramgen_curve:prime256v1"])
