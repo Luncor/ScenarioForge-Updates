@@ -15,8 +15,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: 'c083cfde8aa2e99656169564a3366b6809564622'
-      FORGE_SHA: 'a4edc31e1b094f17bf85ff9d182fb4619930392f'
+      SCENARIO_SHA: '5d361716a2ff1bf8176fa35ed1448422ba14f641'
+      FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
         uses: actions/checkout@v5
@@ -74,7 +74,7 @@ jobs:
           if ((git -C scenario rev-parse HEAD).Trim() -cne $env:SCENARIO_SHA -or (git -C forge rev-parse HEAD).Trim() -cne $env:FORGE_SHA) { throw 'Pinned revision mismatch.' }
           [xml]$props=Get-Content -LiteralPath 'scenario/src/NativeRelease.props' -Raw
           $version=$props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorPackageVersion').InnerText
-          if ($props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorSourceRevision').InnerText -cne $env:FORGE_SHA -or $version -cne '0.1.0-preview.10') { throw 'Editor provenance mismatch.' }
+          if ($props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorSourceRevision').InnerText -cne $env:FORGE_SHA -or $version -cne '0.1.0-preview.11') { throw 'Editor provenance mismatch.' }
           $log=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private.log'
           $feed=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private-feed'
           $env:NUGET_PACKAGES=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private-packages'
@@ -153,6 +153,7 @@ jobs:
             $passed=@($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']"))
             if($passed.Count -ne 8){throw 'Expected eight passing UI/session regression tests.'}
             Write-Host 'PASS: eight UI/session regression tests. No publication.'
+            Invoke-PrivateDotnet 'Full native editor regression suite' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true')
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
