@@ -4,6 +4,6 @@ Current published native release: [0.8.11](https://github.com/Luncor/ScenarioFor
 
 Use `.github/workflows/native-automatic-release.yml` with exact source/version pins and prior immutable manifest digest. Publication requires the explicit `[native-publish-approved]` commit marker and successful checks. Never upload private source, credentials or user data. Versioned release assets remain immutable; stable manifest is updated after verification. Existing native installations use in-app updates; WPF migration uses the native Installer.
 
-Keep GitHub Latest on WPF 0.7.24. Preserve the separate historical signed channel and Classic. Do not silently downgrade signed clients. No new signing credentials required for checksum channel.
+After the native checksum version and stable manifest have been verified, the publisher promotes the versioned native release to GitHub Latest and verifies the label. Feed-only releases never receive Latest. WPF 0.7.24 is historical; its legacy Latest-based updater is retired. Preserve the separate historical signed channel and Classic. Do not silently downgrade signed clients. No new signing credentials required for checksum channel.
 
 [Historical signing and release orchestration notes](docs/archive/2026-12-20/NATIVE-RELEASE.md).
