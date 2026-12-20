@@ -153,7 +153,21 @@ jobs:
             $passed=@($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']"))
             if($passed.Count -ne 8){throw 'Expected eight passing UI/session regression tests.'}
             Write-Host 'PASS: eight UI/session regression tests. No publication.'
-            Invoke-PrivateDotnet 'Full native editor regression suite' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true')
+            try {
+              Invoke-PrivateDotnet 'Full native editor regression suite' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true','--results-directory',$results,'--logger','trx;LogFileName=full.trx')
+            } finally {
+              $fullReport=Join-Path $results 'full.trx'
+              if(Test-Path -LiteralPath $fullReport){
+                [xml]$full=Get-Content -LiteralPath $fullReport -Raw
+                $all=@($full.SelectNodes("//*[local-name()='UnitTestResult']"))
+                Write-Host ("Editor suite total="+$all.Count+" passed="+@($all | Where-Object outcome -eq 'Passed').Count+" failed="+@($all | Where-Object outcome -eq 'Failed').Count)
+                foreach($failure in @($all | Where-Object outcome -eq 'Failed')){
+                  $name=[string]$failure.testName
+                  $hash=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($name)))
+                  Write-Host "Failed test identity SHA256=$hash"
+                }
+              } else {Write-Host 'Editor suite did not produce a TRX report.'}
+            }
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
