@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '5d361716a2ff1bf8176fa35ed1448422ba14f641'
+      SCENARIO_SHA: '8a3cc19e7d12a445516a0876a837d8b9e2fdd11c'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -147,31 +147,81 @@ jobs:
             }
             Write-Host 'PASS: runtime and notice hashes in both consumer outputs.'
             New-Item -ItemType Directory -Force -Path $results | Out-Null
-            $env:SF_GALLERY_REAL_RENDER='1'
-            Invoke-PrivateDotnet 'Recovery artwork and gallery command checks' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true','--filter','FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~ArtworkRecoverySessionChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath','--results-directory',$results,'--logger','trx;LogFileName=recovery.trx')
-            [xml]$report=Get-Content -LiteralPath (Join-Path $results 'recovery.trx') -Raw
-            $passed=@($report.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']"))
-            if($passed.Count -ne 8){throw 'Expected eight passing UI/session regression tests.'}
-            Write-Host 'PASS: eight UI/session regression tests. No publication.'
-            try {
-              Invoke-PrivateDotnet 'Full native editor regression suite' @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true','--results-directory',$results,'--logger','trx;LogFileName=full.trx')
-            } finally {
-              $fullReport=Join-Path $results 'full.trx'
-              if(Test-Path -LiteralPath $fullReport){
-                [xml]$full=Get-Content -LiteralPath $fullReport -Raw
-                $all=@($full.SelectNodes("//*[local-name()='UnitTestResult']"))
-                Write-Host ("Editor suite total="+$all.Count+" passed="+@($all | Where-Object outcome -eq 'Passed').Count+" failed="+@($all | Where-Object outcome -eq 'Failed').Count)
-                foreach($failure in @($all | Where-Object outcome -eq 'Failed')){
-                  $name=[string]$failure.testName
-                  $hash=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($name)))
-                  Write-Host "Failed test identity SHA256=$hash"
+            # Use complementary filters: the synthetic layout backend is not
+            # interchangeable with real Skia. Build once and execute every case.
+            $realSelectors=@(
+              'GalleryImageRouteChecks','RealImageThumbnailLoadsAndPointerOpensTheExactGroup',
+              'GalleryArrangesSixActualCardsAtDesktopViewport','RealStatisticsFirstAndReturnNavigation',
+              'RealNavigationOverlayAllCommandsReceivePointerClicks','ThumbnailCacheChecks',
+              'PhysicalSurfaceChecks','PhysicalViewportChecks','ArtworkRecoveryCommandChecks',
+              'ArtworkRecoverySessionChecks','GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap',
+              'GalleryCardCommandsKeepExactGroupAndOriginalPath'
+            )
+            $groups=@(
+              @{Name='Ordinary headless editor checks';Render='0';File='headless.trx';Filter=($realSelectors | ForEach-Object {"FullyQualifiedName!~$_"}) -join '&'},
+              @{Name='Real raster and recovery editor checks';Render='1';File='raster.trx';Filter=($realSelectors | ForEach-Object {"FullyQualifiedName~$_"}) -join '|'}
+            )
+            $seen=[System.Collections.Generic.HashSet[string]]::new()
+            $allResults=[System.Collections.Generic.List[object]]::new()
+            $failureCount=0
+            $env:SF_LORE_METRIC_DIR=$results
+            foreach($group in $groups){
+              $env:SF_GALLERY_REAL_RENDER=$group.Render
+              $reportPath=Join-Path $results $group.File
+              try {
+                Invoke-PrivateDotnet $group.Name @('test',$test,'--no-build','--no-restore','-c','Release','-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true','--filter',$group.Filter,'--results-directory',$results,'--logger',('trx;LogFileName='+$group.File))
+              } catch {
+                $failureCount++
+                Write-Host ("FAIL: "+$group.Name)
+              }
+              if(!(Test-Path -LiteralPath $reportPath)){
+                $failureCount++
+                Write-Host 'Missing test report.'
+                continue
+              }
+              [xml]$report=Get-Content -LiteralPath $reportPath -Raw
+              $cases=@($report.SelectNodes("//*[local-name()='UnitTestResult']"))
+              if($cases.Count -eq 0){$failureCount++}
+              Write-Host ($group.Name+" total="+$cases.Count+" passed="+@($cases | Where-Object outcome -eq 'Passed').Count+" failed="+@($cases | Where-Object outcome -eq 'Failed').Count)
+              foreach($case in $cases){
+                $name=[string]$case.testName
+                $hash=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($name)))
+                if(!$seen.Add($hash)){$failureCount++;Write-Host 'Duplicate test identity.'}
+                $allResults.Add($case)
+                if($case.outcome -ne 'Passed'){
+                  Write-Host ("Nonpassing test identity SHA256="+$hash)
+                  $message=$case.SelectSingleNode(".//*[local-name()='ErrorInfo']/*[local-name()='Message']")
+                  if($message){
+                    # Only fixed categories/known test stage codes are emitted.
+                    foreach($marker in [regex]::Matches([string]$message.InnerText,'\b(?:SFVG(?:0[1-9]|[1-5][0-9])|SFRT(?:0[1-9]|[123][0-9]|4[0-7])|SFNT(?:0[1-6]|1[0-9]|2[0-3]|9[0-5]|99)|SFMP(?:0[1-9]|1[0-2]|2[0-7]|3[0-8])|SFPH0[1-4])\b')){
+                      Write-Host ("Failure stage: "+$marker.Value)
+                    }
+                    $kind=[regex]::Match([string]$message.InnerText,'\b(?:System\.(?:IO\.)?(?:InvalidDataException|IOException|FileNotFoundException|DirectoryNotFoundException|UnauthorizedAccessException|InvalidOperationException|ArgumentException|NullReferenceException|OperationCanceledException|TimeoutException|NotSupportedException|ObjectDisposedException)|Assert\.[A-Za-z]+\(\))')
+                    if($kind.Success){Write-Host ("Failure category: "+$kind.Value)}
+                    $digest=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes([string]$message.InnerText)))
+                    Write-Host ("Failure message fingerprint: "+$digest)
+                  }
+                  $stack=$case.SelectSingleNode(".//*[local-name()='ErrorInfo']/*[local-name()='StackTrace']")
+                  if($stack){
+                    foreach($frame in [regex]::Matches([string]$stack.InnerText,'(?m)\bat\s+([\w.]+)\([^\r\n]*?\)\s+in\s+[^\r\n]+:line\s+(\d+)') | Select-Object -First 8){
+                      $symbol=[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($frame.Groups[1].Value)))
+                      Write-Host ("Failure frame: "+$symbol+" line "+$frame.Groups[2].Value)
+                    }
+                  }
                 }
-              } else {Write-Host 'Editor suite did not produce a TRX report.'}
+              }
             }
+            $passed=@($allResults | Where-Object outcome -eq 'Passed')
+            $recovery=@($passed | Where-Object { [string]$_.testName -match 'ArtworkRecoveryCommandChecks|ArtworkRecoverySessionChecks|GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|GalleryCardCommandsKeepExactGroupAndOriginalPath' })
+            $total=$allResults.Count
+            Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
+            Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
+            if($failureCount -ne 0 -or $total -ne 198 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            Write-Host 'PASS: all 198 native editor checks and eight recovery checks. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
-            Remove-Item Env:SF_GALLERY_REAL_RENDER -ErrorAction SilentlyContinue
+            Remove-Item Env:SF_GALLERY_REAL_RENDER,Env:SF_LORE_METRIC_DIR -ErrorAction SilentlyContinue
           }
       - name: Remove checked-out private source
         if: always()
