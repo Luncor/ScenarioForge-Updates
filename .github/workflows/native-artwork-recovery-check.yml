@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '637cfc5a62904ba0a74640386f647f51fa1393d0'
+      SCENARIO_SHA: '4025ae83291c108683913cddbc91db60e68739b8'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -126,6 +126,16 @@ jobs:
               if($line -match '^ARTWORK_SCREENING files=25 eligible=1 coldMs=\d+ warmMs=\d+$' -or $line -match '^ARTWORK_LOSSY_WEBP coldWarm=PASS diagnostics=PASS$' -or $line -match '^ARTWORK_BULK_REVIEW cards=200 found=25 selection=PASS$' -or $line -match '^ARTWORK_LEGACY provenance=PASS identical=PASS$' -or $line -match '^ARTWORK_NATIVE_SLIM moduleGate=PASS$' -or $line -match '^ARTWORK_NATIVE_LOADED sha256=[A-F0-9]{64} bytes=\d+$'){Write-Host $line}
             }
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            # Validate the exact pinned helper pack with disposable synthetic data only.
+            $sealedRoot=Join-Path $env:RUNNER_TEMP 'sf-sealed-cloud-fixture'
+            $sealedPackage=Join-Path $sealedRoot 'package'
+            try {
+              New-Item -ItemType Directory -Force -Path $sealedPackage,(Join-Path $sealedPackage 'Licenses') | Out-Null
+              & ./scenario/tools/Stage-SealedBackupTool.ps1 -ScratchParent $sealedRoot -PackageFolder $sealedPackage -RunChecks *> $log
+              if($LASTEXITCODE -ne 0){throw 'Helper qualification failed.'}
+              Write-Host 'PASS: pinned sealed backup helper and synthetic archive recovery.'
+            } catch {throw 'Sealed backup qualification failed (private diagnostics withheld).'}
+            finally {Remove-Item -LiteralPath $sealedRoot -Recurse -Force -ErrorAction SilentlyContinue}
             $test='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
             # Match the established production build's serialized compiler policy.
             # Set both native flags globally so direct and transitive Core edges
@@ -216,8 +226,8 @@ jobs:
             $total=$allResults.Count
             Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
             Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
-            if($failureCount -ne 0 -or $total -ne 201 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
-            Write-Host 'PASS: all 201 native editor checks and eight recovery checks. No publication.'
+            if($failureCount -ne 0 -or $total -ne 202 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            Write-Host 'PASS: all 202 native editor checks and eight recovery checks. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
