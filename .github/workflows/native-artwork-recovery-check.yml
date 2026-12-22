@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '4025ae83291c108683913cddbc91db60e68739b8'
+      SCENARIO_SHA: 'de91710e4720b97031579d772d081e9e4e884829'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -36,6 +36,21 @@ jobs:
           path: forge
           persist-credentials: false
           fetch-depth: 1
+      - name: Verify app-registration packaging without account sign-in
+        shell: pwsh
+        env:
+          SCENARIO_ONEDRIVE_CLIENT_ID: ${{ secrets.SCENARIO_ONEDRIVE_CLIENT_ID }}
+          SCENARIO_GOOGLE_DESKTOP_JSON: ${{ secrets.SCENARIO_GOOGLE_DESKTOP_JSON }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $target=Join-Path $env:RUNNER_TEMP 'sf-cloud-registration-private'
+          try {
+            New-Item -ItemType Directory -Path $target | Out-Null
+            & ./scenario/tools/Test-CloudRegistrations.ps1
+            & ./scenario/tools/Stage-CloudRegistrations.ps1 -PackageFolder $target
+            Write-Host 'PASS: configured application registrations validated; no account token, login, artifact or upload.'
+          } catch {throw 'Cloud application registration qualification failed; values withheld.'}
+          finally {Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue}
       - name: Checkout pinned public OpenCV source
         uses: actions/checkout@v5
         with:
