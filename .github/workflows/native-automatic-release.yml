@@ -149,15 +149,30 @@ jobs:
             if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe package runner.'}
             # 0.8.13 adds optional cloud backup and preserves the document format and editor.
             # Do not repeat WPF conversion or deliver CI rehearsal binaries.
-            dotnet run --project scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj -c Release *> $log
+            # Serialize all check builds; Core and its new backup dependency are shared by variant project graphs.
+            $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false','-p:RestoreDisableParallel=true')
+            $launcherCheck='scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj'
+            $launcherFlags=@('-p:ScenarioForgeNativeBuild=true','-p:ScenarioForgeTestBuild=true')
+            dotnet build $launcherCheck -c Release @serial @launcherFlags *> $log
+            if($LASTEXITCODE -eq 0){
+              dotnet run --project $launcherCheck --no-build --no-restore -c Release @launcherFlags *>> $log
+            }
             if($LASTEXITCODE -ne 0){
               $codes=@(Get-Content -LiteralPath $log | ForEach-Object {if($_ -match '\berror\s+((?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5})\s*:'){$Matches[1]}} | Sort-Object -Unique)
               Write-Host ("Launcher diagnostics: "+($codes -join ', '))
+              foreach($line in (Get-Content -LiteralPath $log)){
+                if($line -match '\berror\s+CS2012\s*:'){
+                  if($line -match 'being used by another process|sharing violation|used by another process'){Write-Host 'CS2012 category: sharing violation'}
+                  elseif($line -match 'access is denied|permission denied'){Write-Host 'CS2012 category: access denied'}
+                }
+              }
               throw 'Launcher replacement and recovery checks failed.'
             }
             Write-Host 'PASS: Launcher replacement, recovery, release and registration checks.'
             # Keep storage checks in the same Windows job.
-            dotnet run --project scenario/tests/ScenarioForge.NativeStorageChecks -c Release *> $log
+            $storageCheck='scenario/tests/ScenarioForge.NativeStorageChecks/ScenarioForge.NativeStorageChecks.csproj'
+            dotnet build $storageCheck -c Release @serial *> $log
+            if($LASTEXITCODE -eq 0){dotnet run --project $storageCheck --no-build --no-restore -c Release *>> $log}
             if($LASTEXITCODE -ne 0){
               foreach($line in (Get-Content -LiteralPath $log)){
                 if($line -match '\berror\s+((?:CS|MSB|NETSDK|NU|AVLN|RS|CA)\d{4,5})\s*:'){Write-Host ("Storage build diagnostic: "+$Matches[1])}
@@ -173,7 +188,9 @@ jobs:
             if(Test-Path -LiteralPath 'scenario/src/ArtworkNativeRuntime.props'){
               & ./scenario/tools/Test-ArtworkRuntimeBundle.ps1 -Root $env:SF_ARTWORK_RUNTIME_DIR -ExpectedDllSha256 $env:SF_CUSTOM_OPENCV_SHA256 *> $log
               if($LASTEXITCODE -ne 0){throw 'Artwork runtime rejection checks failed.'}
-              dotnet run --project scenario/tests/ScenarioForge.ImageMatchingChecks -c Release *> $log
+              $matchingCheck='scenario/tests/ScenarioForge.ImageMatchingChecks/ScenarioForge.ImageMatchingChecks.csproj'
+              dotnet build $matchingCheck -c Release @serial *> $log
+              if($LASTEXITCODE -eq 0){dotnet run --project $matchingCheck --no-build --no-restore -c Release *>> $log}
               if($LASTEXITCODE -ne 0){throw 'Artwork recovery regression failed.'}
               Write-Host 'PASS: artwork runtime, matching and recovery regressions.'
             }
