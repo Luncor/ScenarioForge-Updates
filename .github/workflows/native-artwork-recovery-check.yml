@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '29df1968e40e72a55fd2a0da252e8a3da8060987'
+      SCENARIO_SHA: 'dd3f8ac43861bd604e44bfe0c42fd072fc026749'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
