@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: 'a8a275ea59c5281b686689bf68ffe154130b0c50'
+      SCENARIO_SHA: '29df1968e40e72a55fd2a0da252e8a3da8060987'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -169,6 +169,11 @@ jobs:
                 if((Get-FileHash -LiteralPath (Join-Path $output $notice.path)).Hash -cne $notice.sha256){throw 'Consumer notice hash mismatch.'}
               }
               if($manifest.notices.Count -lt 7){throw 'Incomplete runtime notices.'}
+              foreach($noticePair in @(@('ForgeGenerators-Faker.txt','Faker-LICENSE.txt'),@('ForgeGenerators-Sources.md','SOURCES.md'))){
+                $actual=Join-Path $output ('Licenses/'+$noticePair[0])
+                $expected=Join-Path 'scenario/src/ForgeGenerators.Core/Data' $noticePair[1]
+                if(!(Test-Path -LiteralPath $actual) -or (Get-FileHash -LiteralPath $actual).Hash -cne (Get-FileHash -LiteralPath $expected).Hash){throw 'Generator data notice missing or changed.'}
+              }
               if(Get-ChildItem -LiteralPath $output -File -Recurse -Filter '*ffmpeg*.dll'){throw 'Unexpected FFmpeg runtime in consumer output.'}
             }
             Write-Host 'PASS: runtime and notice hashes in both consumer outputs.'
@@ -242,8 +247,8 @@ jobs:
             $total=$allResults.Count
             Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
             Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
-            if($failureCount -ne 0 -or $total -ne 202 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
-            Write-Host 'PASS: all 202 native editor checks and eight recovery checks. No publication.'
+            if($failureCount -ne 0 -or $total -ne 204 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            Write-Host 'PASS: all 204 native editor checks and eight recovery checks. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
