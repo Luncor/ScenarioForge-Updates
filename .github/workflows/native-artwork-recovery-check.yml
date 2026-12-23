@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: 'de91710e4720b97031579d772d081e9e4e884829'
+      SCENARIO_SHA: 'a8a275ea59c5281b686689bf68ffe154130b0c50'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -140,6 +140,7 @@ jobs:
             foreach($line in (Get-Content -LiteralPath $log)){
               if($line -match '^ARTWORK_SCREENING files=25 eligible=1 coldMs=\d+ warmMs=\d+$' -or $line -match '^ARTWORK_LOSSY_WEBP coldWarm=PASS diagnostics=PASS$' -or $line -match '^ARTWORK_BULK_REVIEW cards=200 found=25 selection=PASS$' -or $line -match '^ARTWORK_LEGACY provenance=PASS identical=PASS$' -or $line -match '^ARTWORK_NATIVE_SLIM moduleGate=PASS$' -or $line -match '^ARTWORK_NATIVE_LOADED sha256=[A-F0-9]{64} bytes=\d+$'){Write-Host $line}
             }
+            Invoke-PrivateDotnet 'Portable Core regression checks' @('run','--project','scenario/tests/ScenarioForge.CoreChecks','-c','Release')
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
             # Validate the exact pinned helper pack with disposable synthetic data only.
             $sealedRoot=Join-Path $env:RUNNER_TEMP 'sf-sealed-cloud-fixture'
