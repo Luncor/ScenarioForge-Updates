@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 75
     env:
-      SCENARIO_SHA: '54ba8006a0fdfaa1d58090a73055841aa7a2a6fb'
+      SCENARIO_SHA: '0960cddc3f5fee995a45e476f632eb9b4b72473f'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Verify exact approved candidate revision and required private inputs
@@ -34,9 +34,9 @@ jobs:
           $main=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/main' -Headers $headers
           if($main.commit.sha -cne '6c1623a4d614f569162c1de9c3df7a12ae0f796f'){throw 'Stable main baseline changed.'}
           $releaseCommit=Invoke-RestMethod -Uri ("https://api.github.com/repos/Luncor/ScenarioForge/git/commits/"+$env:SCENARIO_SHA) -Headers $headers
-          if($releaseCommit.parents.Count -ne 1 -or $releaseCommit.parents[0].sha -cne 'b2a9251a0dd9753bd6326a0371e74670ed36fad7'){throw 'Release metadata is not based on the exact cleanup candidate.'}
-          $qualified=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/51474480313' -Headers @{Authorization="Bearer $env:QUALIFICATION_TOKEN";Accept='application/vnd.github+json'}
-          if($qualified.head_sha -cne '91921e057efaaa5b4f64072cf2dda21d1d46317e' -or $qualified.status -ne 'completed' -or $qualified.conclusion -ne 'success'){throw 'Exact combined Windows qualification did not complete successfully.'}
+          if($releaseCommit.parents.Count -ne 1 -or $releaseCommit.parents[0].sha -cne 'd9b9788a15d0dba7ed62ad2c933c2ae3dc12742d'){throw 'Release metadata is not based on the exact combined fantasy, TXT and blending candidate.'}
+          $qualified=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/51501434872' -Headers @{Authorization="Bearer $env:QUALIFICATION_TOKEN";Accept='application/vnd.github+json'}
+          if($qualified.head_sha -cne '099aa01238f8db6326cb4b44af70cdf269bf1fb8' -or $qualified.status -ne 'completed' -or $qualified.conclusion -ne 'success'){throw 'Exact combined Windows qualification did not complete successfully.'}
           Write-Host 'PASS: exact private development candidate, completed combined qualification and unchanged main.'
       - uses: actions/checkout@v5
         with:
@@ -78,7 +78,7 @@ jobs:
         shell: pwsh
         run: |
           $required=Test-Path -LiteralPath 'scenario/src/ArtworkNativeRuntime.props' -PathType Leaf
-          if(!$required){throw '0.8.16 requires the approved artwork runtime build.'}
+          if(!$required){throw '0.8.17 requires the approved artwork runtime build.'}
           if($required -and !(Test-Path -LiteralPath 'scenario/tools/Build-ArtworkNativeRuntime.ps1' -PathType Leaf)){throw 'Required native runtime build script missing.'}
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("required="+$required.ToString().ToLowerInvariant())
       - name: Checkout pinned public OpenCV source
@@ -159,7 +159,7 @@ jobs:
             $escaped=[Security.SecurityElement]::Escape($feed)
             @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
             if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe package runner.'}
-            # 0.8.16 bounds obsolete update archives and simplifies the local generator interface; preserves cloud backup, document format and editor.
+            # 0.8.17 adds fantasy styles, TXT import, genuine three-list blending and click-to-copy; preserves archive retention, cloud backup, editor, document format.
             # Do not repeat WPF conversion or deliver CI rehearsal binaries.
             # Serialize all check builds; Core and its new backup dependency are shared by variant project graphs.
             $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false','-p:RestoreDisableParallel=true')
@@ -182,6 +182,13 @@ jobs:
             }
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: update archive retention, current and previous evidence, foreign and interrupted files preserved.')){throw 'Required retention regression evidence absent.'}
             Write-Host 'PASS: Launcher replacement, bounded archive retention, recovery, release and registration checks.'
+            # Verify fantasy, 800-name TXT, all three real blends, and profile isolation again in production.
+            $coreCheck='scenario/tests/ScenarioForge.CoreChecks/ScenarioForge.CoreChecks.csproj'
+            dotnet build $coreCheck -c Release @serial *> $log
+            if($LASTEXITCODE -eq 0){dotnet run --project $coreCheck --no-build --no-restore -c Release *>> $log}
+            if($LASTEXITCODE -ne 0){throw 'Final portable Core regression failed (private diagnostics withheld).'}
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS ForgeGenerators.Core: seeded, templates, variation, exclusions, derivation and expanded catalog') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS Generator preferences: explicit save, identity isolation and corruption guard')){throw 'Final fantasy / TXT / blend evidence absent.'}
+            Write-Host 'PASS: real fantasy, TXT and independent A/B/C blending, preserved preferences.'
             # Keep storage checks in the same Windows job.
             $storageCheck='scenario/tests/ScenarioForge.NativeStorageChecks/ScenarioForge.NativeStorageChecks.csproj'
             dotnet build $storageCheck -c Release @serial *> $log
@@ -217,16 +224,16 @@ jobs:
             $env:SF_GALLERY_REAL_RENDER='0'
             dotnet test $testProject --no-build --no-restore -c Release -p:ScenarioForgeTestBuild=true -p:ScenarioForgeNativeBuild=true --filter 'FullyQualifiedName~GeneratorDialogChecks|FullyQualifiedName~GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView' *> $log
             if($LASTEXITCODE -ne 0){throw 'Final generator UI verification failed.'}
-            Write-Host 'PASS: final generator navigation and icon-only dialog verification.'
+            Write-Host 'PASS: final generator navigation, three-list blending and card click clipboard verification.'
             $delivery=Join-Path $env:RUNNER_TEMP 'native-checksum-delivery'
             & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel
             $p=Get-Content -LiteralPath (Join-Path $delivery 'release-payload.json') -Raw | ConvertFrom-Json
-            if($p.release.version -ne '0.8.16' -or $p.release.components.editorVersion -ne '0.1.0-preview.11' -or $p.release.components.launcherVersion -ne '0.1.8' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.7'){throw 'Incompatible native upgrade package.'}
-            $prior=Join-Path $env:RUNNER_TEMP 'verified-0815-checksums.json'
-            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.15/native-latest.checksums.json' -OutFile $prior
-            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne '44ff29ccdae7c7f19ce208db4f32dd2ac16c42698c91c2c72d4ec5672f8259b7'){throw 'Previous immutable release manifest differs.'}
+            if($p.release.version -ne '0.8.17' -or $p.release.components.editorVersion -ne '0.1.0-preview.11' -or $p.release.components.launcherVersion -ne '0.1.8' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.7'){throw 'Incompatible native upgrade package.'}
+            $prior=Join-Path $env:RUNNER_TEMP 'verified-0816-checksums.json'
+            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.16/native-latest.checksums.json' -OutFile $prior
+            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne '1319ffbad370e5a35b25148878502bb877110b391d68ba27cc7ac1847569d861'){throw 'Previous immutable release manifest differs.'}
             $old=Get-Content -LiteralPath $prior -Raw | ConvertFrom-Json
-            if($old.release.version -ne '0.8.15' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.15 cannot use update.'}
+            if($old.release.version -ne '0.8.16' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.16 cannot use update.'}
             Write-Host 'PASS: exact previous checksum manifest and document-format/launcher compatibility.'
           } finally {
             Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
@@ -267,4 +274,4 @@ jobs:
       - name: Verify exact packages and publish automatic channel
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/native_release.py publish-checksums delivery 0.8.16 54ba8006a0fdfaa1d58090a73055841aa7a2a6fb cf7412edea9f9668d0e0b5cefdd0abca3745506a unused
+        run: python3 tools/native_release.py publish-checksums delivery 0.8.17 0960cddc3f5fee995a45e476f632eb9b4b72473f cf7412edea9f9668d0e0b5cefdd0abca3745506a unused
