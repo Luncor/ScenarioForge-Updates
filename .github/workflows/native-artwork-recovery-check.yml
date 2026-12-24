@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: 'd9b9788a15d0dba7ed62ad2c933c2ae3dc12742d'
+      SCENARIO_SHA: '2b117ac3fead18624f5a9316a7717de984e46e5d'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -141,6 +141,7 @@ jobs:
               if($line -match '^ARTWORK_SCREENING files=25 eligible=1 coldMs=\d+ warmMs=\d+$' -or $line -match '^ARTWORK_LOSSY_WEBP coldWarm=PASS diagnostics=PASS$' -or $line -match '^ARTWORK_BULK_REVIEW cards=200 found=25 selection=PASS$' -or $line -match '^ARTWORK_LEGACY provenance=PASS identical=PASS$' -or $line -match '^ARTWORK_NATIVE_SLIM moduleGate=PASS$' -or $line -match '^ARTWORK_NATIVE_LOADED sha256=[A-F0-9]{64} bytes=\d+$'){Write-Host $line}
             }
             Invoke-PrivateDotnet 'Portable Core regression checks' @('run','--project','scenario/tests/ScenarioForge.CoreChecks','-c','Release')
+            Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS ForgeGenerators.Core: seeded, templates, variation, exclusions, derivation and expanded catalog') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS Generator preferences: explicit save, identity isolation and corruption guard')){throw 'Fantasy and TXT regression evidence absent.'}
             Write-Host 'PASS: fantasy catalog, 800-name TXT and genuine same-pool A/B/C blending, invalid input and preference isolation.'
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
@@ -192,7 +193,7 @@ jobs:
               'RealNavigationOverlayAllCommandsReceivePointerClicks','ThumbnailCacheChecks',
               'PhysicalSurfaceChecks','PhysicalViewportChecks','ArtworkRecoveryCommandChecks',
               'ArtworkRecoverySessionChecks','GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap',
-              'GalleryCardCommandsKeepExactGroupAndOriginalPath'
+              'GalleryCardCommandsKeepExactGroupAndOriginalPath','AtlasImportPinLoreLayersLinkedMapAndBlankCanvas'
             )
             $groups=@(
               @{Name='Ordinary headless editor checks';Render='0';File='headless.trx';Filter=($realSelectors | ForEach-Object {"FullyQualifiedName!~$_"}) -join '&'},
@@ -253,11 +254,14 @@ jobs:
             $total=$allResults.Count
             Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
             Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
-            if($failureCount -ne 0 -or $total -ne 204 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            if($failureCount -ne 0 -or $total -ne 206 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
             $generator=@($passed | Where-Object { [string]$_.testName -match 'PreviewSelectionDoesNotPersistOrCreateAnything|GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView' })
             if($generator.Count -ne 2){throw 'Generator workspace and card selection qualification missing.'}
             Write-Host 'PASS: category/type, single name, TXT, independent A/B/C blending, real card click clipboard and responsive cards.'
-            Write-Host 'PASS: all 204 native editor checks and eight recovery checks. No publication.'
+            $atlas=@($passed | Where-Object { [string]$_.testName -match 'AtlasImportPinLoreLayersLinkedMapAndBlankCanvas|WorkspaceMapRouteFollowsWorldDetailsAndRespectsWorkspaceLifecycle' })
+            if($atlas.Count -ne 2){throw 'Atlas qualification missing.'}
+            Write-Host 'PASS: interactive map, project route, linked metadata and vector overlay qualification.'
+            Write-Host 'PASS: all 206 native editor checks and eight recovery checks. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
