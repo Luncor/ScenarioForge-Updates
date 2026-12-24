@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 75
     env:
-      SCENARIO_SHA: '41ccd640f4906c65055536cee3222e065aaec3d7'
+      SCENARIO_SHA: '66416f82a0e1e20766fc75ef59fb9df2291b1643'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Verify exact approved candidate revision and required private inputs
@@ -34,11 +34,11 @@ jobs:
           $main=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/main' -Headers $headers
           if($main.commit.sha -cne '5dd1225edecf9927fd46ef8fcbd6f380c70c6ac3'){throw 'Stable main baseline changed.'}
           $releaseCommit=Invoke-RestMethod -Uri ("https://api.github.com/repos/Luncor/ScenarioForge/git/commits/"+$env:SCENARIO_SHA) -Headers $headers
-          if($releaseCommit.parents.Count -ne 1 -or $releaseCommit.parents[0].sha -cne '82e84fa46ca7dc43d5e41fc7a3bad2a741ae8cc2'){throw 'Release metadata parent changed.'}
-          $documented=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/git/commits/82e84fa46ca7dc43d5e41fc7a3bad2a741ae8cc2' -Headers $headers
-          if($documented.parents.Count -ne 1 -or $documented.parents[0].sha -cne 'ba72bfae1bfd0b28bfef555d88f015e46050538a'){throw 'Documented candidate is not based on the exact atlas qualification.'}
-          $qualified=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/51647268686' -Headers @{Authorization="Bearer $env:QUALIFICATION_TOKEN";Accept='application/vnd.github+json'}
-          if($qualified.head_sha -cne 'dff5a79d0b39346804569715894c9046f5909c64' -or $qualified.status -ne 'completed' -or $qualified.conclusion -ne 'success'){throw 'Exact combined Windows qualification did not complete successfully.'}
+          if($releaseCommit.parents.Count -ne 1 -or $releaseCommit.parents[0].sha -cne 'dd3d53ab40072cdd237917b65b47537ba84db633'){throw 'Release metadata parent changed.'}
+          $documented=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/git/commits/dd3d53ab40072cdd237917b65b47537ba84db633' -Headers $headers
+          if($documented.parents.Count -ne 1 -or $documented.parents[0].sha -cne '615d20682484768dd9b7780172a38fe281f6e6b6'){throw 'Documented candidate is not based on the exact atlas qualification.'}
+          $qualified=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/51656320262' -Headers @{Authorization="Bearer $env:QUALIFICATION_TOKEN";Accept='application/vnd.github+json'}
+          if($qualified.head_sha -cne '7d37fa8b50a6d8c6305dccec74c01401c86b7966' -or $qualified.status -ne 'completed' -or $qualified.conclusion -ne 'success'){throw 'Exact combined Windows qualification did not complete successfully.'}
           Write-Host 'PASS: exact private development candidate, completed combined qualification and unchanged main.'
       - uses: actions/checkout@v5
         with:
@@ -80,7 +80,7 @@ jobs:
         shell: pwsh
         run: |
           $required=Test-Path -LiteralPath 'scenario/src/ArtworkNativeRuntime.props' -PathType Leaf
-          if(!$required){throw '0.8.19 requires the approved artwork runtime build.'}
+          if(!$required){throw '0.8.20 requires the approved artwork runtime build.'}
           if($required -and !(Test-Path -LiteralPath 'scenario/tools/Build-ArtworkNativeRuntime.ps1' -PathType Leaf)){throw 'Required native runtime build script missing.'}
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("required="+$required.ToString().ToLowerInvariant())
       - name: Checkout pinned public OpenCV source
@@ -143,6 +143,7 @@ jobs:
         env:
           SCENARIO_ONEDRIVE_CLIENT_ID: ${{ secrets.SCENARIO_ONEDRIVE_CLIENT_ID }}
           SCENARIO_GOOGLE_DESKTOP_JSON: ${{ secrets.SCENARIO_GOOGLE_DESKTOP_JSON }}
+          SF_INSTALLER_SOURCE_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
         run: |
           $ErrorActionPreference='Stop'
           $feed=Join-Path $env:RUNNER_TEMP 'forge-production-feed'
@@ -161,7 +162,7 @@ jobs:
             $escaped=[Security.SecurityElement]::Escape($feed)
             @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
             if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe package runner.'}
-            # 0.8.19 adds invisible map hotspots and region outlines; preserves generator, archive retention, cloud backup, editor, document format.
+            # 0.8.20 adds irregular boundary tracing and verified updater optimization; preserves editor and document format.
             # Do not repeat WPF conversion or deliver CI rehearsal binaries.
             # Serialize all check builds; Core and its new backup dependency are shared by variant project graphs.
             $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false','-p:RestoreDisableParallel=true')
@@ -184,6 +185,10 @@ jobs:
             }
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: update archive retention, current and previous evidence, foreign and interrupted files preserved.')){throw 'Required retention regression evidence absent.'}
             Write-Host 'PASS: Launcher replacement, bounded archive retention, recovery, release and registration checks.'
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: verified archive digest cache, changed actual file, distinct ZIPs, local package copy and immutable approved release.')){throw 'Required updater performance regression evidence absent.'}
+            python -m unittest discover -s scenario/tests/InstallerReuse -v *> $log
+            if($LASTEXITCODE -ne 0){throw 'Installer reuse source proof tests failed (private diagnostics withheld).'}
+            Write-Host 'PASS: updater cache, immutable approval and Installer source closure.'
             # Verify fantasy, 800-name TXT, all three real blends, and profile isolation again in production.
             $coreCheck='scenario/tests/ScenarioForge.CoreChecks/ScenarioForge.CoreChecks.csproj'
             dotnet build $coreCheck -c Release @serial *> $log
@@ -233,14 +238,14 @@ jobs:
             if($LASTEXITCODE -ne 0){throw 'Final generator UI verification failed.'}
             Write-Host 'PASS: final generator and atlas navigation, three-list blending and card click clipboard verification.'
             $delivery=Join-Path $env:RUNNER_TEMP 'native-checksum-delivery'
-            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel
+            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel -PriorReleaseVersion '0.8.19' -PriorManifestSha256 '951c1784e124161d5fe67c83fe64857277b1efa371815898fd8879865f22814a'
             $p=Get-Content -LiteralPath (Join-Path $delivery 'release-payload.json') -Raw | ConvertFrom-Json
-            if($p.release.version -ne '0.8.19' -or $p.release.components.editorVersion -ne '0.1.0-preview.11' -or $p.release.components.launcherVersion -ne '0.1.8' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.7'){throw 'Incompatible native upgrade package.'}
-            $prior=Join-Path $env:RUNNER_TEMP 'verified-0818-checksums.json'
-            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.18/native-latest.checksums.json' -OutFile $prior
-            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'b41503b8819a7e77b6140a22277590325f0fab217b921514e6e607b5598d54cf'){throw 'Previous immutable release manifest differs.'}
+            if($p.release.version -ne '0.8.20' -or $p.release.components.editorVersion -ne '0.1.0-preview.11' -or $p.release.components.launcherVersion -ne '0.1.9' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.7'){throw 'Incompatible native upgrade package.'}
+            $prior=Join-Path $env:RUNNER_TEMP 'verified-0819-checksums.json'
+            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.19/native-latest.checksums.json' -OutFile $prior
+            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne '951c1784e124161d5fe67c83fe64857277b1efa371815898fd8879865f22814a'){throw 'Previous immutable release manifest differs.'}
             $old=Get-Content -LiteralPath $prior -Raw | ConvertFrom-Json
-            if($old.release.version -ne '0.8.18' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.18 cannot use update.'}
+            if($old.release.version -ne '0.8.19' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.19 cannot use update.'}
             Write-Host 'PASS: exact previous checksum manifest and document-format/launcher compatibility.'
           } finally {
             Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
@@ -281,4 +286,4 @@ jobs:
       - name: Verify exact packages and publish automatic channel
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/native_release.py publish-checksums delivery 0.8.19 41ccd640f4906c65055536cee3222e065aaec3d7 cf7412edea9f9668d0e0b5cefdd0abca3745506a unused
+        run: python3 tools/native_release.py publish-checksums delivery 0.8.20 66416f82a0e1e20766fc75ef59fb9df2291b1643 cf7412edea9f9668d0e0b5cefdd0abca3745506a unused
