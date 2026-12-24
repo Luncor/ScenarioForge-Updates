@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: 'dd3f8ac43861bd604e44bfe0c42fd072fc026749'
+      SCENARIO_SHA: 'b2a9251a0dd9753bd6326a0371e74670ed36fad7'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -142,6 +142,10 @@ jobs:
             }
             Invoke-PrivateDotnet 'Portable Core regression checks' @('run','--project','scenario/tests/ScenarioForge.CoreChecks','-c','Release')
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            Invoke-PrivateDotnet 'Launcher transaction and bounded retention regression' @('run','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: update archive retention, current and previous evidence, foreign and interrupted files preserved.')){throw 'Required retention regression evidence absent.'}
+            Write-Host 'PASS: four-release retention, pending and corrupt artifact protection, current and previous evidence.'
+            Invoke-PrivateDotnet 'Checksum-channel Launcher compilation' @('build','scenario/src/ScenarioForge.Launcher/ScenarioForge.Launcher.csproj','-c','Release','-p:ScenarioForgeReleaseChecksumChannel=true','-p:ScenarioForgeNativeBuild=true','-p:ScenarioForgeTestBuild=true')
             # Validate the exact pinned helper pack with disposable synthetic data only.
             $sealedRoot=Join-Path $env:RUNNER_TEMP 'sf-sealed-cloud-fixture'
             $sealedPackage=Join-Path $sealedRoot 'package'
