@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '8f4f87da0c879370058614cd983613c6cfaaf85e'
+      SCENARIO_SHA: '32a00c3a521fc8367bbff62291e7123255c7c2b6'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -144,7 +144,7 @@ jobs:
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS ForgeGenerators.Core: seeded, templates, variation, exclusions, derivation and expanded catalog') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS Generator preferences: explicit save, identity isolation and corruption guard')){throw 'Fantasy and TXT regression evidence absent.'}
             Write-Host 'PASS: fantasy catalog, 800-name TXT and genuine same-pool A/B/C blending, invalid input and preference isolation.'
             Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
-            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps long trace and automatic region checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: faint dashed boundary separates nearly identical territory')){throw 'Interactive map regression evidence absent.'}
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps long trace and automatic region checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: faint dashed boundary separates nearly identical territory') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps region touch-up checks')){throw 'Interactive map regression evidence absent.'}
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'Atlas native ZIP backup and independent restore passed.')){throw 'Atlas native archive regression evidence absent.'}
             Invoke-PrivateDotnet 'Launcher transaction and bounded retention regression' @('run','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
@@ -271,7 +271,7 @@ jobs:
             Write-Host 'PASS: category/type, single name, TXT, independent A/B/C blending, real card click clipboard and responsive cards.'
             $atlas=@($passed | Where-Object { [string]$_.testName -match 'AtlasImportPinLoreLayersLinkedMapAndBlankCanvas|WorkspaceMapRouteFollowsWorldDetailsAndRespectsWorkspaceLifecycle|LongAtlasTraceUndoAndAutoSelectionRemainDraftUntilSave' })
             if($atlas.Count -ne 3){throw 'Atlas qualification missing.'}
-            Write-Host 'PASS: long drawing, partial undo, automatic region preview/cancel/save and untouched raster.'
+            Write-Host 'PASS: long drawing, partial undo, automatic preview, repeatable additive touch-ups, undo, cancel, save and untouched raster.'
             Write-Host 'PASS: all 207 native editor checks and eight recovery checks. No publication.'
 
           } finally {
