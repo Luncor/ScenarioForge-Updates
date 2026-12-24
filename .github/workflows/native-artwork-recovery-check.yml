@@ -141,10 +141,12 @@ jobs:
               if($line -match '^ARTWORK_SCREENING files=25 eligible=1 coldMs=\d+ warmMs=\d+$' -or $line -match '^ARTWORK_LOSSY_WEBP coldWarm=PASS diagnostics=PASS$' -or $line -match '^ARTWORK_BULK_REVIEW cards=200 found=25 selection=PASS$' -or $line -match '^ARTWORK_LEGACY provenance=PASS identical=PASS$' -or $line -match '^ARTWORK_NATIVE_SLIM moduleGate=PASS$' -or $line -match '^ARTWORK_NATIVE_LOADED sha256=[A-F0-9]{64} bytes=\d+$'){Write-Host $line}
             }
             Invoke-PrivateDotnet 'Portable Core regression checks' @('run','--project','scenario/tests/ScenarioForge.CoreChecks','-c','Release')
-            Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS ForgeGenerators.Core: seeded, templates, variation, exclusions, derivation and expanded catalog') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS Generator preferences: explicit save, identity isolation and corruption guard')){throw 'Fantasy and TXT regression evidence absent.'}
             Write-Host 'PASS: fantasy catalog, 800-name TXT and genuine same-pool A/B/C blending, invalid input and preference isolation.'
+            Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks')){throw 'Interactive map regression evidence absent.'}
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'Atlas native ZIP backup and independent restore passed.')){throw 'Atlas native archive regression evidence absent.'}
             Invoke-PrivateDotnet 'Launcher transaction and bounded retention regression' @('run','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: update archive retention, current and previous evidence, foreign and interrupted files preserved.')){throw 'Required retention regression evidence absent.'}
             Write-Host 'PASS: four-release retention, pending and corrupt artifact protection, current and previous evidence.'
