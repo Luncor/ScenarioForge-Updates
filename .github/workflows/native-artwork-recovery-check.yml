@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '615d20682484768dd9b7780172a38fe281f6e6b6'
+      SCENARIO_SHA: '5f6dbfef35a546852264f6d46e0797d4771e2803'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -144,7 +144,7 @@ jobs:
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS ForgeGenerators.Core: seeded, templates, variation, exclusions, derivation and expanded catalog') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS Generator preferences: explicit save, identity isolation and corruption guard')){throw 'Fantasy and TXT regression evidence absent.'}
             Write-Host 'PASS: fantasy catalog, 800-name TXT and genuine same-pool A/B/C blending, invalid input and preference isolation.'
             Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
-            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks')){throw 'Interactive map regression evidence absent.'}
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps long trace and automatic region checks')){throw 'Interactive map regression evidence absent.'}
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'Atlas native ZIP backup and independent restore passed.')){throw 'Atlas native archive regression evidence absent.'}
             Invoke-PrivateDotnet 'Launcher transaction and bounded retention regression' @('run','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
@@ -204,7 +204,7 @@ jobs:
               'RealNavigationOverlayAllCommandsReceivePointerClicks','ThumbnailCacheChecks',
               'PhysicalSurfaceChecks','PhysicalViewportChecks','ArtworkRecoveryCommandChecks',
               'ArtworkRecoverySessionChecks','GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap',
-              'GalleryCardCommandsKeepExactGroupAndOriginalPath','AtlasImportPinLoreLayersLinkedMapAndBlankCanvas'
+              'GalleryCardCommandsKeepExactGroupAndOriginalPath','AtlasImportPinLoreLayersLinkedMapAndBlankCanvas','LongAtlasTraceUndoAndAutoSelectionRemainDraftUntilSave'
             )
             $groups=@(
               @{Name='Ordinary headless editor checks';Render='0';File='headless.trx';Filter=($realSelectors | ForEach-Object {"FullyQualifiedName!~$_"}) -join '&'},
@@ -265,14 +265,14 @@ jobs:
             $total=$allResults.Count
             Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
             Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
-            if($failureCount -ne 0 -or $total -ne 206 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            if($failureCount -ne 0 -or $total -ne 207 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
             $generator=@($passed | Where-Object { [string]$_.testName -match 'PreviewSelectionDoesNotPersistOrCreateAnything|GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView' })
             if($generator.Count -ne 2){throw 'Generator workspace and card selection qualification missing.'}
             Write-Host 'PASS: category/type, single name, TXT, independent A/B/C blending, real card click clipboard and responsive cards.'
-            $atlas=@($passed | Where-Object { [string]$_.testName -match 'AtlasImportPinLoreLayersLinkedMapAndBlankCanvas|WorkspaceMapRouteFollowsWorldDetailsAndRespectsWorkspaceLifecycle' })
-            if($atlas.Count -ne 2){throw 'Atlas qualification missing.'}
-            Write-Host 'PASS: whole-region irregular trace, live filled preview, point conversion, idle raster and linked metadata.'
-            Write-Host 'PASS: all 206 native editor checks and eight recovery checks. No publication.'
+            $atlas=@($passed | Where-Object { [string]$_.testName -match 'AtlasImportPinLoreLayersLinkedMapAndBlankCanvas|WorkspaceMapRouteFollowsWorldDetailsAndRespectsWorkspaceLifecycle|LongAtlasTraceUndoAndAutoSelectionRemainDraftUntilSave' })
+            if($atlas.Count -ne 3){throw 'Atlas qualification missing.'}
+            Write-Host 'PASS: long drawing, partial undo, automatic region preview/cancel/save and untouched raster.'
+            Write-Host 'PASS: all 207 native editor checks and eight recovery checks. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
