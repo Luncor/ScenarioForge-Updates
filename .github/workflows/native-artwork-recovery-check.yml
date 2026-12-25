@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: 'f6b9beb6005817eaa5ecc0e82e2a0795bd9a33ca'
+      SCENARIO_SHA: 'bff6686daf3118f8825e5d1a844e399ae5d3cf43'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -165,9 +165,13 @@ jobs:
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps long trace and automatic region checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: faint dashed boundary separates nearly identical territory') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps region touch-up checks')){throw 'Interactive map regression evidence absent.'}
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'Atlas native ZIP backup and independent restore passed.')){throw 'Atlas native archive regression evidence absent.'}
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'OneDrive named account: scoped connection, 3-fragment upload, exact recovery, fourth automatic rotation, quota fail-safe and changed-account rejection passed (local protocol fixture).')){throw 'OneDrive named-account regression evidence absent.'}
+            Write-Host 'PASS: OneDrive scoped connection, fragmented upload, restored bytes, bounded automatic rotation and quota fail-safe in local protocol fixture (no real account).'
             Invoke-PrivateDotnet 'Launcher transaction and bounded retention regression' @('run','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: update archive retention, current and previous evidence, foreign and interrupted files preserved.')){throw 'Required retention regression evidence absent.'}
             Write-Host 'PASS: four-release retention, pending and corrupt artifact protection, current and previous evidence.'
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: archive cleanup performance (8/6/4 ZIP verification budget; unknown handoff evidence preserved).')){throw 'Required measured cleanup performance regression evidence absent.'}
+            Write-Host 'PASS: cleanup verification budget 8/6/4 and unknown handoff evidence preserved.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: verified archive digest cache, changed actual file, distinct ZIPs, local package copy and immutable approved release.')){throw 'Required updater performance regression evidence absent.'}
             Write-Host 'PASS: updater verification cache, independent Installer copy and immutable approved update.'
             python -m unittest discover -s scenario/tests/InstallerReuse -v *> $log
@@ -286,7 +290,7 @@ jobs:
             $total=$allResults.Count
             Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
             Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
-            if($failureCount -ne 0 -or $total -ne 216 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            if($failureCount -ne 0 -or $total -ne 217 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
             $generator=@($passed | Where-Object { [string]$_.testName -match 'PreviewSelectionDoesNotPersistOrCreateAnything|GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView' })
             if($generator.Count -ne 2){throw 'Generator workspace and card selection qualification missing.'}
             Write-Host 'PASS: category/type, single name, TXT, independent A/B/C blending, real card click clipboard and responsive cards.'
@@ -300,12 +304,16 @@ jobs:
             if($popup.Count -ne 2){throw 'Required popup styling runtime checks missing.'}
             Write-Host 'PASS: two shared popup theme and interaction checks.'
             if(@($passed | Where-Object { [string]$_.testName -match 'StatisticsFourPanelsStayEqualAndReadableAcrossDesktopAndCompactWidths' }).Count -ne 1){throw 'Required statistics layout test missing.'}
+            if(@($passed | Where-Object { [string]$_.testName -match 'EveryProjectIsRankedAndThePieCanSelectAnExactCopyWithoutChangingOtherPanels' }).Count -ne 1){throw 'Required complete statistics and scope selector test missing.'}
+            Write-Host 'PASS: all projects and exact pie scope selection.'
+            if(@($passed | Where-Object { [string]$_.testName -match 'PaintedBannersKeepOriginalPixelsAcrossThemeChanges|CollectionSwitchUsesLocalizedArtworkAndPreservesSameCommandAndClassicRole|AllElevenLocalesRenderNativeDialogsAndEditorChromeWithoutChangingAuthoredText' }).Count -ne 3){throw 'Required localized artwork fallback regressions missing.'}
+            Write-Host 'PASS: existing English artwork and localized accessibility across all eleven locales.'
             Write-Host 'PASS: balanced statistics tiles with real raster layout and compact reflow.'
             if(@($passed | Where-Object { [string]$_.testName -match 'CloudFeedbackShowsActivityAndClearsCancelledOrCompletedStatus|CloudReceiptLabelsIdentifyUniverseTypeTimeSizeAndSeparateDuplicateTimes' }).Count -ne 2){throw 'Required cloud feedback and receipt display tests missing.'}
             Write-Host 'PASS: cloud progress/cancellation and exact-universe receipt presentation checks.'
             if(@($passed | Where-Object { [string]$_.testName -match 'CloudReceiptManagementReloadsOnExpandAndScopeChangeWithoutTransfer' }).Count -ne 1){throw 'Required receipt automatic refresh regression missing.'}
             Write-Host 'PASS: automatic read-only receipt refresh on provider scope changes and expansion.'
-            Write-Host 'PASS: all 216 native editor checks and eight recovery checks. No publication.'
+            Write-Host 'PASS: all 217 native editor checks and eight recovery checks. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
