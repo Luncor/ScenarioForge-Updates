@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 75
     env:
-      SCENARIO_SHA: 'bd4b9fb688c3dff616519ce7ed66b9ab58303986'
+      SCENARIO_SHA: 'f239a8241cc6c27520aa219dcac4ccbdab72f02b'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Verify exact approved candidate revision and required private inputs
@@ -34,11 +34,11 @@ jobs:
           $main=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/main' -Headers $headers
           if($main.commit.sha -cne '5dd1225edecf9927fd46ef8fcbd6f380c70c6ac3'){throw 'Stable main baseline changed.'}
           $releaseCommit=Invoke-RestMethod -Uri ("https://api.github.com/repos/Luncor/ScenarioForge/git/commits/"+$env:SCENARIO_SHA) -Headers $headers
-          if($releaseCommit.parents.Count -ne 1 -or $releaseCommit.parents[0].sha -cne 'f052f2a4b0069bc7ab021fa380150ab333e4d807'){throw 'Release metadata parent changed.'}
-          $documented=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/git/commits/f052f2a4b0069bc7ab021fa380150ab333e4d807' -Headers $headers
-          if($documented.parents.Count -ne 1 -or $documented.parents[0].sha -cne '4434d3ba41b6a1da12b370fe6ece02ac4ae96b8c'){throw 'Documented candidate is not based on the exact multilingual qualification.'}
-          $qualified=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/51771186908' -Headers @{Authorization="Bearer $env:QUALIFICATION_TOKEN";Accept='application/vnd.github+json'}
-          if($qualified.head_sha -cne 'e269936c1933c3ceb3445971f408e0bc1b9f7f73' -or $qualified.status -ne 'completed' -or $qualified.conclusion -ne 'success'){throw 'Exact combined Windows qualification did not complete successfully.'}
+          if($releaseCommit.parents.Count -ne 1 -or $releaseCommit.parents[0].sha -cne 'f6b9beb6005817eaa5ecc0e82e2a0795bd9a33ca'){throw 'Release metadata parent is not the exact qualified candidate.'}
+          $qualificationCommit=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/git/commits/f6b9beb6005817eaa5ecc0e82e2a0795bd9a33ca' -Headers $headers
+          if($qualificationCommit.tree.sha -cne 'd54e5143d5f67226d812c783d4e5fcea0dee1a73'){throw 'Qualified source tree changed.'}
+          $qualified=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/51840500011' -Headers @{Authorization="Bearer $env:QUALIFICATION_TOKEN";Accept='application/vnd.github+json'}
+          if($qualified.head_sha -cne '872bd0a1ad01988cbd60d6f2553cab91703d7530' -or $qualified.status -ne 'completed' -or $qualified.conclusion -ne 'success'){throw 'Exact combined Windows qualification did not complete successfully.'}
           Write-Host 'PASS: exact private development candidate, completed combined qualification and unchanged main.'
       - uses: actions/checkout@v5
         with:
@@ -80,7 +80,7 @@ jobs:
         shell: pwsh
         run: |
           $required=Test-Path -LiteralPath 'scenario/src/ArtworkNativeRuntime.props' -PathType Leaf
-          if(!$required){throw '0.8.22 requires the approved artwork runtime build.'}
+          if(!$required){throw '0.8.23 requires the approved artwork runtime build.'}
           if($required -and !(Test-Path -LiteralPath 'scenario/tools/Build-ArtworkNativeRuntime.ps1' -PathType Leaf)){throw 'Required native runtime build script missing.'}
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("required="+$required.ToString().ToLowerInvariant())
       - name: Checkout pinned public OpenCV source
@@ -162,7 +162,7 @@ jobs:
             $escaped=[Security.SecurityElement]::Escape($feed)
             @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
             if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe package runner.'}
-            # 0.8.22 adds eleven offline UI languages, previous EN/TR fixes and a localized Installer 0.1.10; editor and format are unchanged.
+            # 0.8.23 combines interface and clean-profile cloud recovery fixes; existing editor, Installer component and document format remain compatible. The conservative Installer closure proof decides whether rebuilding is required.
             # Do not repeat WPF conversion or deliver CI rehearsal binaries.
             # Serialize all check builds; Core and its new backup dependency are shared by variant project graphs.
             $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false','-p:RestoreDisableParallel=true')
@@ -238,14 +238,14 @@ jobs:
             if($LASTEXITCODE -ne 0){throw 'Final generator, atlas and localization UI verification failed.'}
             Write-Host 'PASS: final generator, atlas and localization UI verification.'
             $delivery=Join-Path $env:RUNNER_TEMP 'native-checksum-delivery'
-            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel -PriorReleaseVersion '0.8.21' -PriorManifestSha256 '3e936e14d2778cb5de47f862013dba87723e75f352b3a9e0279b4a27c91109e4'
+            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel -PriorReleaseVersion '0.8.22' -PriorManifestSha256 'df974d86448448915a13d7619d5dbb0f3b72b505f75b205883fc89d70e1278e6'
             $p=Get-Content -LiteralPath (Join-Path $delivery 'release-payload.json') -Raw | ConvertFrom-Json
-            if($p.release.version -ne '0.8.22' -or $p.release.components.editorVersion -ne '0.1.0-preview.11' -or $p.release.components.launcherVersion -ne '0.1.10' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.7'){throw 'Incompatible native upgrade package.'}
-            $prior=Join-Path $env:RUNNER_TEMP 'verified-0821-checksums.json'
-            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.21/native-latest.checksums.json' -OutFile $prior
-            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne '3e936e14d2778cb5de47f862013dba87723e75f352b3a9e0279b4a27c91109e4'){throw 'Previous immutable release manifest differs.'}
+            if($p.release.version -ne '0.8.23' -or $p.release.components.editorVersion -ne '0.1.0-preview.11' -or $p.release.components.launcherVersion -ne '0.1.10' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.7'){throw 'Incompatible native upgrade package.'}
+            $prior=Join-Path $env:RUNNER_TEMP 'verified-0822-checksums.json'
+            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.22/native-latest.checksums.json' -OutFile $prior
+            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'df974d86448448915a13d7619d5dbb0f3b72b505f75b205883fc89d70e1278e6'){throw 'Previous immutable release manifest differs.'}
             $old=Get-Content -LiteralPath $prior -Raw | ConvertFrom-Json
-            if($old.release.version -ne '0.8.21' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.21 cannot use update.'}
+            if($old.release.version -ne '0.8.22' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.22 cannot use update.'}
             Write-Host 'PASS: exact previous checksum manifest and document-format/launcher compatibility.'
           } finally {
             Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
@@ -286,4 +286,4 @@ jobs:
       - name: Verify exact packages and publish automatic channel
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/native_release.py publish-checksums delivery 0.8.22 bd4b9fb688c3dff616519ce7ed66b9ab58303986 cf7412edea9f9668d0e0b5cefdd0abca3745506a unused
+        run: python3 tools/native_release.py publish-checksums delivery 0.8.23 f239a8241cc6c27520aa219dcac4ccbdab72f02b cf7412edea9f9668d0e0b5cefdd0abca3745506a unused
