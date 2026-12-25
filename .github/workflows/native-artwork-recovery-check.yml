@@ -164,15 +164,6 @@ jobs:
             Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps long trace and automatic region checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: faint dashed boundary separates nearly identical territory') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps region touch-up checks')){throw 'Interactive map regression evidence absent.'}
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
-            # Real age helpers and a clean profile: no live user data, account or artifact.
-            $sealedFixture=Join-Path $env:RUNNER_TEMP 'sf-sealed-clean-recovery-private'
-            try {
-              New-Item -ItemType Directory -Path $sealedFixture | Out-Null
-              & ./scenario/tools/Stage-SealedBackupTool.ps1 -ScratchParent $env:RUNNER_TEMP -PackageFolder $sealedFixture -RunChecks *> $log
-              if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: clean-profile encrypted-file recovery, byte-identical ZIP, invalid input and no overwrite, separate universe import.') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: pinned Windows sealed-backup helpers and license staged.')){throw 'Required clean recovery evidence missing.'}
-              Write-Host 'PASS: real pinned sealed-file recovery on empty profile, byte-identical ZIP, invalid input and no overwrite, separate universe import.'
-            } catch {throw 'Synthetic sealed recovery failed; private diagnostic withheld.'}
-            finally {Remove-Item -LiteralPath $sealedFixture -Force -Recurse -ErrorAction SilentlyContinue}
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'Atlas native ZIP backup and independent restore passed.')){throw 'Atlas native archive regression evidence absent.'}
             Invoke-PrivateDotnet 'Launcher transaction and bounded retention regression' @('run','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: update archive retention, current and previous evidence, foreign and interrupted files preserved.')){throw 'Required retention regression evidence absent.'}
@@ -194,7 +185,9 @@ jobs:
               New-Item -ItemType Directory -Force -Path $sealedPackage,(Join-Path $sealedPackage 'Licenses') | Out-Null
               & ./scenario/tools/Stage-SealedBackupTool.ps1 -ScratchParent $sealedRoot -PackageFolder $sealedPackage -RunChecks *> $log
               if($LASTEXITCODE -ne 0){throw 'Helper qualification failed.'}
+              if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: clean-profile encrypted-file recovery, byte-identical ZIP, invalid input and no overwrite, separate universe import.')){throw 'Required clean recovery evidence missing.'}
               Write-Host 'PASS: pinned sealed backup helper and synthetic archive recovery.'
+              Write-Host 'PASS: real pinned sealed-file recovery on empty profile, byte-identical ZIP, invalid input and no overwrite, separate universe import.'
             } catch {throw 'Sealed backup qualification failed (private diagnostics withheld).'}
             finally {Remove-Item -LiteralPath $sealedRoot -Recurse -Force -ErrorAction SilentlyContinue}
             $test='scenario/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
