@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '32a00c3a521fc8367bbff62291e7123255c7c2b6'
+      SCENARIO_SHA: '274ca2a471d3beb55b600dc0f9406471c3aff8d5'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -68,6 +68,21 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - name: Verify native localization and mutation checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((git -C scenario rev-parse HEAD).Trim() -cne $env:SCENARIO_SHA) { throw 'Pinned revision mismatch.' }
+          $localizationLog=Join-Path $env:RUNNER_TEMP 'localization-private.log'
+          try {
+            dotnet run --project scenario/tools/LocalizationAudit/LocalizationAudit.csproj -c Release -- scenario --self-test *> $localizationLog
+            if($LASTEXITCODE -ne 0){throw 'Localization audit rejected the native source.'}
+            $summary=@(Get-Content -LiteralPath $localizationLog | Where-Object {$_ -match '^LOCALIZATION_AUDIT files=\d+ dictionary=\d+ keyReferences=\d+ pairs=\d+ displaySites=\d+ issues=0$'})
+            if($summary.Count -ne 1 -or -not (Select-String -LiteralPath $localizationLog -SimpleMatch 'PASS: localization rule mutation self-test.')){throw 'Localization evidence incomplete.'}
+            Write-Host $summary[0]
+            Write-Host 'PASS: localization rule mutation self-test.'
+          } catch {throw 'Native localization qualification failed; private source diagnostic withheld.'}
+          finally {Remove-Item -LiteralPath $localizationLog -Force -ErrorAction SilentlyContinue}
       - name: Build source-pinned artwork runtime bundle
         shell: pwsh
         run: |
@@ -265,14 +280,17 @@ jobs:
             $total=$allResults.Count
             Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
             Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
-            if($failureCount -ne 0 -or $total -ne 207 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            if($failureCount -ne 0 -or $total -ne 209 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
             $generator=@($passed | Where-Object { [string]$_.testName -match 'PreviewSelectionDoesNotPersistOrCreateAnything|GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView' })
             if($generator.Count -ne 2){throw 'Generator workspace and card selection qualification missing.'}
             Write-Host 'PASS: category/type, single name, TXT, independent A/B/C blending, real card click clipboard and responsive cards.'
             $atlas=@($passed | Where-Object { [string]$_.testName -match 'AtlasImportPinLoreLayersLinkedMapAndBlankCanvas|WorkspaceMapRouteFollowsWorldDetailsAndRespectsWorkspaceLifecycle|LongAtlasTraceUndoAndAutoSelectionRemainDraftUntilSave' })
             if($atlas.Count -ne 3){throw 'Atlas qualification missing.'}
             Write-Host 'PASS: long drawing, partial undo, automatic preview, repeatable additive touch-ups, undo, cancel, save and untouched raster.'
-            Write-Host 'PASS: all 207 native editor checks and eight recovery checks. No publication.'
+            $localization=@($passed | Where-Object { [string]$_.testName -match 'LocalizedStatisticsDoNotTranslateAuthoredCategoryNames|CreationAndExportDialogsUseTheSelectedInterfaceLanguage' })
+            if($localization.Count -ne 2){throw 'Required localization runtime checks missing.'}
+            Write-Host 'PASS: two native localization runtime checks.'
+            Write-Host 'PASS: all 209 native editor checks and eight recovery checks. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
