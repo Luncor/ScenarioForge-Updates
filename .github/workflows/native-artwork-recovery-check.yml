@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '063e2176a60f66f82702d590c16939951caadf0f'
+      SCENARIO_SHA: 'f6b9beb6005817eaa5ecc0e82e2a0795bd9a33ca'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -164,6 +164,15 @@ jobs:
             Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps long trace and automatic region checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: faint dashed boundary separates nearly identical territory') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps region touch-up checks')){throw 'Interactive map regression evidence absent.'}
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            # Real age helpers and a clean profile: no live user data, account or artifact.
+            $sealedFixture=Join-Path $env:RUNNER_TEMP 'sf-sealed-clean-recovery-private'
+            try {
+              New-Item -ItemType Directory -Path $sealedFixture | Out-Null
+              & ./scenario/tools/Stage-SealedBackupTool.ps1 -ScratchParent $env:RUNNER_TEMP -PackageFolder $sealedFixture -RunChecks *> $log
+              if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: clean-profile encrypted-file recovery, byte-identical ZIP, invalid input and no overwrite, separate universe import.') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: pinned Windows sealed-backup helpers and license staged.')){throw 'Required clean recovery evidence missing.'}
+              Write-Host 'PASS: real pinned sealed-file recovery on empty profile, byte-identical ZIP, invalid input and no overwrite, separate universe import.'
+            } catch {throw 'Synthetic sealed recovery failed; private diagnostic withheld.'}
+            finally {Remove-Item -LiteralPath $sealedFixture -Force -Recurse -ErrorAction SilentlyContinue}
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'Atlas native ZIP backup and independent restore passed.')){throw 'Atlas native archive regression evidence absent.'}
             Invoke-PrivateDotnet 'Launcher transaction and bounded retention regression' @('run','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: update archive retention, current and previous evidence, foreign and interrupted files preserved.')){throw 'Required retention regression evidence absent.'}
@@ -284,7 +293,7 @@ jobs:
             $total=$allResults.Count
             Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
             Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
-            if($failureCount -ne 0 -or $total -ne 215 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            if($failureCount -ne 0 -or $total -ne 216 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
             $generator=@($passed | Where-Object { [string]$_.testName -match 'PreviewSelectionDoesNotPersistOrCreateAnything|GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView' })
             if($generator.Count -ne 2){throw 'Generator workspace and card selection qualification missing.'}
             Write-Host 'PASS: category/type, single name, TXT, independent A/B/C blending, real card click clipboard and responsive cards.'
@@ -301,7 +310,9 @@ jobs:
             Write-Host 'PASS: balanced statistics tiles with real raster layout and compact reflow.'
             if(@($passed | Where-Object { [string]$_.testName -match 'CloudFeedbackShowsActivityAndClearsCancelledOrCompletedStatus|CloudReceiptLabelsIdentifyUniverseTypeTimeSizeAndSeparateDuplicateTimes' }).Count -ne 2){throw 'Required cloud feedback and receipt display tests missing.'}
             Write-Host 'PASS: cloud progress/cancellation and exact-universe receipt presentation checks.'
-            Write-Host 'PASS: all 215 native editor checks and eight recovery checks. No publication.'
+            if(@($passed | Where-Object { [string]$_.testName -match 'CloudReceiptManagementReloadsOnExpandAndScopeChangeWithoutTransfer' }).Count -ne 1){throw 'Required receipt automatic refresh regression missing.'}
+            Write-Host 'PASS: automatic read-only receipt refresh on provider scope changes and expansion.'
+            Write-Host 'PASS: all 216 native editor checks and eight recovery checks. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
