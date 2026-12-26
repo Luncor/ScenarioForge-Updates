@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '7d07c7c6d6acb2d6581a51449a53f57d3bb161f7'
+      SCENARIO_SHA: '1ecbc129ee46fadb7e550773d952b750488b77fb'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -161,6 +161,8 @@ jobs:
             Invoke-PrivateDotnet 'Portable Core regression checks' @('run','--project','scenario/tests/ScenarioForge.CoreChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS ForgeGenerators.Core: seeded, templates, variation, exclusions, derivation and expanded catalog') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS Generator preferences: explicit save, identity isolation and corruption guard')){throw 'Fantasy and TXT regression evidence absent.'}
             Write-Host 'PASS: fantasy catalog, 800-name TXT and genuine same-pool A/B/C blending, invalid input and preference isolation.'
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: portable statistics calculation ownership and exact-copy ranking/distribution checks.')){throw 'Portable statistics ownership evidence absent.'}
+            Write-Host 'PASS: portable statistics calculation ownership and exact-copy ranking/distribution checks.'
             Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps long trace and automatic region checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: faint dashed boundary separates nearly identical territory') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps region touch-up checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps draft edit session checks')){throw 'Interactive map regression evidence absent.'}
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
@@ -296,7 +298,7 @@ jobs:
             $total=$allResults.Count
             Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
             Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
-            if($failureCount -ne 0 -or $total -ne 237 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            if($failureCount -ne 0 -or $total -ne 241 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
             $generator=@($passed | Where-Object { [string]$_.testName -match 'PreviewSelectionDoesNotPersistOrCreateAnything|GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView' })
             if($generator.Count -ne 2){throw 'Generator workspace and card selection qualification missing.'}
             Write-Host 'PASS: category/type, single name, TXT, independent A/B/C blending, real card click clipboard and responsive cards.'
@@ -331,7 +333,11 @@ jobs:
               if(@($passed | Where-Object { [string]$_.testName -match $required }).Count -ne 1){throw 'Native architecture regression absent.'}
             }
             Write-Host 'PASS: independent Atlas draft, workspace dictation/navigation/Lore mutations, and universe workspace/snapshot coordinators.'
-            Write-Host 'PASS: all 237 native editor checks and eight recovery checks. No publication.'
+            foreach($required in @('DocumentOwnershipRejectsStaleAndForeignObjectsWithoutChangingPayload','ExistingLeaseAndVerifiedRestoreRetainExactPayloadAndSeparateCopy','PointerCompareAndPublishRejectsStaleSnapshotAndPreservesOtherDocuments','LegacyCopyAndFailedStagingLeaveSourceAndManagedCopiesUntouched')){
+              if(@($passed | Where-Object { [string]$_.testName -match $required }).Count -ne 1){throw 'Leased project ownership/storage regression absent.'}
+            }
+            Write-Host 'PASS: exact document identity, project lease, atomic revision and isolated archive/copy rollback checks.'
+            Write-Host 'PASS: all 241 native editor checks and eight recovery checks. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
