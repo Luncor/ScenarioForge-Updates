@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '1ecbc129ee46fadb7e550773d952b750488b77fb'
+      SCENARIO_SHA: '834c4b30628f98d9bbad9b363d84771a1dbec8ab'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -163,6 +163,10 @@ jobs:
             Write-Host 'PASS: fantasy catalog, 800-name TXT and genuine same-pool A/B/C blending, invalid input and preference isolation.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: portable statistics calculation ownership and exact-copy ranking/distribution checks.')){throw 'Portable statistics ownership evidence absent.'}
             Write-Host 'PASS: portable statistics calculation ownership and exact-copy ranking/distribution checks.'
+            foreach($marker in @('PASS: UI-independent generator draft policy and captured session exclusions.','PASS: native gallery reference ownership, verified inventory and exact duplicate projection checks.')){
+              if(-not (Select-String -LiteralPath $log -SimpleMatch $marker)){throw 'Modular portable regression absent.'}
+              Write-Host $marker
+            }
             Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps long trace and automatic region checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: faint dashed boundary separates nearly identical territory') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps region touch-up checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps draft edit session checks')){throw 'Interactive map regression evidence absent.'}
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
@@ -298,7 +302,7 @@ jobs:
             $total=$allResults.Count
             Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
             Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
-            if($failureCount -ne 0 -or $total -ne 241 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            if($failureCount -ne 0 -or $total -ne 247 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
             $generator=@($passed | Where-Object { [string]$_.testName -match 'PreviewSelectionDoesNotPersistOrCreateAnything|GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView' })
             if($generator.Count -ne 2){throw 'Generator workspace and card selection qualification missing.'}
             Write-Host 'PASS: category/type, single name, TXT, independent A/B/C blending, real card click clipboard and responsive cards.'
@@ -337,7 +341,11 @@ jobs:
               if(@($passed | Where-Object { [string]$_.testName -match $required }).Count -ne 1){throw 'Leased project ownership/storage regression absent.'}
             }
             Write-Host 'PASS: exact document identity, project lease, atomic revision and isolated archive/copy rollback checks.'
-            Write-Host 'PASS: all 241 native editor checks and eight recovery checks. No publication.'
+            foreach($required in @('GeneratorHistoryClearRetainsUpdatedExistingNamesWithoutSavingDraft','CloudDialogWindowRemembersExactCopyWithoutStartingAnyTransfer','CloudDialogScopeRestoresExactRegisteredCopyAndDisambiguatesLabels','CloudDialogRefreshRetainsPathAndReceiptIdentityNotTheirOldPositions','CloudDialogStaleReadCannotPublishIntoAnotherProviderOrCopy','CloudDialogOperationOwnsBusyGateThroughCancellationAndFailure')){
+              if(@($passed | Where-Object { [string]$_.testName -match $required }).Count -ne 1){throw 'Generator or cloud dialog ownership regression absent.'}
+            }
+            Write-Host 'PASS: generator draft/session and cloud dialog scoped selection, reload and operation ownership.'
+            Write-Host 'PASS: all 247 native editor checks and eight recovery checks. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
