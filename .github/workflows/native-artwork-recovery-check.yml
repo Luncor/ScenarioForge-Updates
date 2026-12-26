@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '0664e367d319bdc18530e5a38411b2791765fe7f'
+      SCENARIO_SHA: 'd6af6ebb9d15edf4cdc46d84bfda08267d4c6bc9'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -232,7 +232,8 @@ jobs:
               'PhysicalSurfaceChecks','PhysicalViewportChecks','ArtworkRecoveryCommandChecks',
               'ArtworkRecoverySessionChecks','GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap',
               'GalleryCardCommandsKeepExactGroupAndOriginalPath','AtlasImportPinLoreLayersLinkedMapAndBlankCanvas','LongAtlasTraceUndoAndAutoSelectionRemainDraftUntilSave',
-              'StatisticsFourPanelsStayEqualAndReadableAcrossDesktopAndCompactWidths'
+              'StatisticsFourPanelsStayEqualAndReadableAcrossDesktopAndCompactWidths',
+              'ChronicleReorderRetainsDecodedCoverAndCommittedOrder','SmallZoomedAtlasAdditionMergesThroughPointerButtonAndCanRepeatUndoAndCancel'
             )
             $groups=@(
               @{Name='Ordinary headless editor checks';Render='0';File='headless.trx';Filter=($realSelectors | ForEach-Object {"FullyQualifiedName!~$_"}) -join '&'},
@@ -293,7 +294,7 @@ jobs:
             $total=$allResults.Count
             Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
             Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
-            if($failureCount -ne 0 -or $total -ne 217 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            if($failureCount -ne 0 -or $total -ne 222 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
             $generator=@($passed | Where-Object { [string]$_.testName -match 'PreviewSelectionDoesNotPersistOrCreateAnything|GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView' })
             if($generator.Count -ne 2){throw 'Generator workspace and card selection qualification missing.'}
             Write-Host 'PASS: category/type, single name, TXT, independent A/B/C blending, real card click clipboard and responsive cards.'
@@ -316,7 +317,11 @@ jobs:
             Write-Host 'PASS: cloud progress/cancellation and exact-universe receipt presentation checks.'
             if(@($passed | Where-Object { [string]$_.testName -match 'CloudReceiptManagementReloadsOnExpandAndScopeChangeWithoutTransfer' }).Count -ne 1){throw 'Required receipt automatic refresh regression missing.'}
             Write-Host 'PASS: automatic read-only receipt refresh on provider scope changes and expansion.'
-            Write-Host 'PASS: all 217 native editor checks and eight recovery checks. No publication.'
+            foreach($required in @('UniverseTrashRailOpensThemedWorkspaceAndRestoresNote','CommittedChronicleReorderKeepsAttachedCardsAndFreshActions','ChronicleReorderRetainsDecodedCoverAndCommittedOrder','OverlappingSmallRegionUnionAcceptsImplicitOrExplicitClosureAndRefusesInvalidGeometry','SmallZoomedAtlasAdditionMergesThroughPointerButtonAndCanRepeatUndoAndCancel')){
+              if(@($passed | Where-Object { [string]$_.testName -match $required }).Count -ne 1){throw 'Combined workspace regression absent.'}
+            }
+            Write-Host 'PASS: Universe Trash tab and restore, timeline retained controls and decoded cover, overlapping map area closure and pointer merge.'
+            Write-Host 'PASS: all 222 native editor checks and eight recovery checks. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
