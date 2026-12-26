@@ -15,8 +15,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '07b0faeeb867f0a4f6e2ffa126ba34a4bc2e44d9'
-      FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
+      SCENARIO_SHA: 'a17a3ea2755d9876c52bd8701d81e0b4024c2723'
+      FORGE_SHA: '26dbd16466da1bf53dd326c2b677bdcf265e8874'
     steps:
       - name: Checkout pinned private application revision
         uses: actions/checkout@v5
@@ -107,7 +107,7 @@ jobs:
           if ((git -C scenario rev-parse HEAD).Trim() -cne $env:SCENARIO_SHA -or (git -C forge rev-parse HEAD).Trim() -cne $env:FORGE_SHA) { throw 'Pinned revision mismatch.' }
           [xml]$props=Get-Content -LiteralPath 'scenario/src/NativeRelease.props' -Raw
           $version=$props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorPackageVersion').InnerText
-          if ($props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorSourceRevision').InnerText -cne $env:FORGE_SHA -or $version -cne '0.1.0-preview.11') { throw 'Editor provenance mismatch.' }
+          if ($props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorSourceRevision').InnerText -cne $env:FORGE_SHA -or $version -cne '0.1.0-preview.12') { throw 'Editor provenance mismatch.' }
           $log=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private.log'
           $feed=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private-feed'
           $env:NUGET_PACKAGES=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private-packages'
@@ -144,6 +144,13 @@ jobs:
             Write-Host "PASS: $Label"
           }
           try {
+            New-Item -ItemType Directory -Force -Path $results | Out-Null
+            Invoke-PrivateDotnet 'Real Skia pending block, inline and table image theme regression' @('test','forge/upstream/tests/AvaloniaRichEditor.Tests.Render/AvaloniaRichEditor.Tests.Render.csproj','-c','Release','--filter','FullyQualifiedName~ImagePlaceholderThemeChecks.PendingBlockInlineAndTableImagesUseThemeAndDecodeUnchanged','--results-directory',$results,'--logger','trx;LogFileName=image-placeholder.trx')
+            [xml]$imageTrx=Get-Content -LiteralPath (Join-Path $results 'image-placeholder.trx') -Raw
+            $imageResult=@($imageTrx.SelectNodes("//*[local-name()='UnitTestResult']"))
+            if($imageResult.Count -ne 1 -or $imageResult[0].outcome -ne 'Passed' -or $imageResult[0].testName -notmatch 'PendingBlockInlineAndTableImagesUseThemeAndDecodeUnchanged'){throw 'Pending image raster test proof absent.'}
+            Write-Host 'PASS: real Skia pending block, inline and table image neutral tint and unchanged decoded pixels.'
+            Remove-Item -LiteralPath (Join-Path $results 'image-placeholder.trx') -Force
             foreach($project in @('forge/src/ForgeRichEditor.Core/ForgeRichEditor.Core.csproj','forge/upstream/src/AvaloniaRichEditor/AvaloniaRichEditor.csproj','forge/src/ForgeRichEditor.Avalonia/ForgeRichEditor.Avalonia.csproj')){
               Invoke-PrivateDotnet 'Pinned editor package' @('pack',$project,'-c','Release','-o',$feed,'-p:ForgeIntegrationPack=true')
             }
@@ -367,7 +374,7 @@ jobs:
             $total=$allResults.Count
             Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
             Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
-            if($failureCount -ne 0 -or $total -ne 247 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            if($failureCount -ne 0 -or $total -ne 248 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
             $generator=@($passed | Where-Object { [string]$_.testName -match 'PreviewSelectionDoesNotPersistOrCreateAnything|GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView' })
             if($generator.Count -ne 2){throw 'Generator workspace and card selection qualification missing.'}
             Write-Host 'PASS: category/type, single name, TXT, independent A/B/C blending, real card click clipboard and responsive cards.'
@@ -410,7 +417,9 @@ jobs:
               if(@($passed | Where-Object { [string]$_.testName -match $required }).Count -ne 1){throw 'Generator or cloud dialog ownership regression absent.'}
             }
             Write-Host 'PASS: generator draft/session and cloud dialog scoped selection, reload and operation ownership.'
-            Write-Host 'PASS: all 247 native editor checks and eight recovery checks. No publication.'
+            if(@($passed | Where-Object { [string]$_.testName -match 'RelationLinkRetainsThemeWhileNavigationIsLocked' }).Count -ne 1){throw 'Relation link disabled material proof absent.'}
+            Write-Host 'PASS: relation link material preserved while the real input gate rejects clicks.'
+            Write-Host 'PASS: all 248 native editor checks and eight recovery checks. No publication.'
 
           } finally {
             Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
