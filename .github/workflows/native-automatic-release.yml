@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 75
     env:
-      SCENARIO_SHA: 'b44075556b964bbc44929a5ae163f04cbe94b602'
+      SCENARIO_SHA: 'd4e0efb0716d3825781a8d837e78ee3b7bd68eb8'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Verify exact approved candidate revision and required private inputs
@@ -28,18 +28,18 @@ jobs:
           $ErrorActionPreference='Stop'
           if ($env:SCENARIO_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid source revision.' }
           $headers=@{Authorization="Bearer $env:SCENARIO_TOKEN";Accept='application/vnd.github+json'}
-          # Owner-approved update for physical testing; do not promote stable main.
+          # Owner-approved update; stable main promotion occurs only after verified publication.
           $candidate=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/development' -Headers $headers
           if($candidate.commit.sha -cne $env:SCENARIO_SHA){throw 'Approved development candidate head changed.'}
           $main=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/main' -Headers $headers
           if($main.commit.sha -cne '5dd1225edecf9927fd46ef8fcbd6f380c70c6ac3'){throw 'Stable main baseline changed.'}
           $releaseCommit=Invoke-RestMethod -Uri ("https://api.github.com/repos/Luncor/ScenarioForge/git/commits/"+$env:SCENARIO_SHA) -Headers $headers
-          if($releaseCommit.tree.sha -cne '87df08e501789abe9e693f75091324a4fb912a31'){throw 'Exact approved release tree mismatch.'}
-          if($releaseCommit.parents.Count -ne 1 -or $releaseCommit.parents[0].sha -cne '5a92acc5a98e80097f6de2360b607d4ae318416a'){throw 'Release metadata parent is not the exact qualified candidate.'}
-          $qualificationCommit=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/git/commits/5a92acc5a98e80097f6de2360b607d4ae318416a' -Headers $headers
-          if($qualificationCommit.tree.sha -cne 'ecf192e753a841cd1230b65aac71675f6672c16a'){throw 'Qualified source tree changed.'}
-          $qualified=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/51907785841' -Headers @{Authorization="Bearer $env:QUALIFICATION_TOKEN";Accept='application/vnd.github+json'}
-          if($qualified.head_sha -cne '6db8c36c7a295a29b9782e795141ca1b31502335' -or $qualified.status -ne 'completed' -or $qualified.conclusion -ne 'success'){throw 'Exact combined Windows qualification did not complete successfully.'}
+          if($releaseCommit.tree.sha -cne '3de19892712ff71e332ffe0e433fdaa548e98ce4'){throw 'Exact approved release tree mismatch.'}
+          if($releaseCommit.parents.Count -ne 1 -or $releaseCommit.parents[0].sha -cne 'c5b3ea3a5a31a6689a65fc39461be919d1dc7302'){throw 'Release metadata parent is not the exact qualified candidate.'}
+          $qualificationCommit=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/git/commits/c5b3ea3a5a31a6689a65fc39461be919d1dc7302' -Headers $headers
+          if($qualificationCommit.tree.sha -cne '15e9a756306f0d7523c7d0e4cf813902324c1a5c'){throw 'Qualified source tree changed.'}
+          $qualified=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/51915657612' -Headers @{Authorization="Bearer $env:QUALIFICATION_TOKEN";Accept='application/vnd.github+json'}
+          if($qualified.head_sha -cne '93f72b6a6abea17101cc6602dd3221f298f76216' -or $qualified.status -ne 'completed' -or $qualified.conclusion -ne 'success'){throw 'Exact combined Windows qualification did not complete successfully.'}
           Write-Host 'PASS: exact private development candidate, completed combined qualification and unchanged main.'
       - uses: actions/checkout@v5
         with:
@@ -81,7 +81,7 @@ jobs:
         shell: pwsh
         run: |
           $required=Test-Path -LiteralPath 'scenario/src/ArtworkNativeRuntime.props' -PathType Leaf
-          if(!$required){throw '0.8.25 requires the approved artwork runtime build.'}
+          if(!$required){throw '0.8.26 requires the approved artwork runtime build.'}
           if($required -and !(Test-Path -LiteralPath 'scenario/tools/Build-ArtworkNativeRuntime.ps1' -PathType Leaf)){throw 'Required native runtime build script missing.'}
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("required="+$required.ToString().ToLowerInvariant())
       - name: Checkout pinned public OpenCV source
@@ -163,7 +163,7 @@ jobs:
             $escaped=[Security.SecurityElement]::Escape($feed)
             @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
             if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe package runner.'}
-            # 0.8.25 combines temporary verified file proofs, themed Universe Trash, stable timeline reordering, and robust atlas merge. Build changed Installer 0.1.12; editor and format retained.
+            # 0.8.26 fixes timeline title materials and statistics page scrolling. Reuse exact Installer 0.1.12 when source closure proves it unchanged; editor and format retained.
             # Do not repeat WPF conversion or deliver CI rehearsal binaries.
             # Serialize all check builds; Core and its new backup dependency are shared by variant project graphs.
             $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false','-p:RestoreDisableParallel=true')
@@ -231,7 +231,7 @@ jobs:
             dotnet restore $testProject -p:ScenarioForgeTestBuild=true -p:ScenarioForgeNativeBuild=true -p:RestoreDisableParallel=true --configfile $config *> $log
             if($LASTEXITCODE -ne 0){throw 'Final profile test restore failed.'}
             $env:SF_GALLERY_REAL_RENDER='1'
-            dotnet test $testProject --no-restore -c Release -p:ScenarioForgeTestBuild=true -p:ScenarioForgeNativeBuild=true --disable-build-servers -m:1 -p:BuildInParallel=false -p:UseSharedCompilation=false --filter 'FullyQualifiedName~EditorModuleSettingsChecks|FullyQualifiedName~ProfileRelocationChecks|FullyQualifiedName~MigrationApprovalSessionSeparatesReviewArchiveCleanupAndActivation|FullyQualifiedName~MigrationWorkerChecks|FullyQualifiedName~ProjectRootPreferenceChecks|FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~ArtworkRecoverySessionChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath|FullyQualifiedName~AtlasImportPinLoreLayersLinkedMapAndBlankCanvas|FullyQualifiedName~LongAtlasTraceUndoAndAutoSelectionRemainDraftUntilSave' *> $log
+            dotnet test $testProject --no-restore -c Release -p:ScenarioForgeTestBuild=true -p:ScenarioForgeNativeBuild=true --disable-build-servers -m:1 -p:BuildInParallel=false -p:UseSharedCompilation=false --filter 'FullyQualifiedName~EditorModuleSettingsChecks|FullyQualifiedName~ProfileRelocationChecks|FullyQualifiedName~MigrationApprovalSessionSeparatesReviewArchiveCleanupAndActivation|FullyQualifiedName~MigrationWorkerChecks|FullyQualifiedName~ProjectRootPreferenceChecks|FullyQualifiedName~ArtworkRecoveryCommandChecks|FullyQualifiedName~ArtworkRecoverySessionChecks|FullyQualifiedName~GalleryToolbarFieldsAndArtworkShareOneCenteredRowAndWrap|FullyQualifiedName~GalleryCardCommandsKeepExactGroupAndOriginalPath|FullyQualifiedName~AtlasImportPinLoreLayersLinkedMapAndBlankCanvas|FullyQualifiedName~LongAtlasTraceUndoAndAutoSelectionRemainDraftUntilSave|FullyQualifiedName~ChronicleTitleMaterialSurvivesWorkspaceBusyReorderAndFocus|FullyQualifiedName~StatisticsPageScrollsAllRowsAndTagsWithoutNestedViewports' *> $log
             if($LASTEXITCODE -ne 0){throw 'Final profile relocation and migration verification failed.'}
             Write-Host 'PASS: final profile relocation and migration verification.'
             $env:SF_GALLERY_REAL_RENDER='0'
@@ -239,14 +239,14 @@ jobs:
             if($LASTEXITCODE -ne 0){throw 'Final generator, atlas and localization UI verification failed.'}
             Write-Host 'PASS: final generator, atlas and localization UI verification.'
             $delivery=Join-Path $env:RUNNER_TEMP 'native-checksum-delivery'
-            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel -PriorReleaseVersion '0.8.24' -PriorManifestSha256 '6423e0e0f36c2c6532865d7d8c48fab9a77a56291966f33525afc02ecbab8a98'
+            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel -PriorReleaseVersion '0.8.25' -PriorManifestSha256 'b87a6f91c46f0e5e81a93b9f8f6a4ac199add127a8a15e364632604dbb2defe9'
             $p=Get-Content -LiteralPath (Join-Path $delivery 'release-payload.json') -Raw | ConvertFrom-Json
-            if($p.release.version -ne '0.8.25' -or $p.release.components.editorVersion -ne '0.1.0-preview.11' -or $p.release.components.launcherVersion -ne '0.1.12' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.7'){throw 'Incompatible native upgrade package.'}
-            $prior=Join-Path $env:RUNNER_TEMP 'verified-0823-checksums.json'
-            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.24/native-latest.checksums.json' -OutFile $prior
-            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne '6423e0e0f36c2c6532865d7d8c48fab9a77a56291966f33525afc02ecbab8a98'){throw 'Previous immutable release manifest differs.'}
+            if($p.release.version -ne '0.8.26' -or $p.release.components.editorVersion -ne '0.1.0-preview.11' -or $p.release.components.launcherVersion -ne '0.1.12' -or $p.release.components.documentFormatVersion -ne '1.0' -or [version]$p.release.minimumLauncherVersion -gt [version]'0.1.7'){throw 'Incompatible native upgrade package.'}
+            $prior=Join-Path $env:RUNNER_TEMP 'verified-0825-checksums.json'
+            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.25/native-latest.checksums.json' -OutFile $prior
+            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'b87a6f91c46f0e5e81a93b9f8f6a4ac199add127a8a15e364632604dbb2defe9'){throw 'Previous immutable release manifest differs.'}
             $old=Get-Content -LiteralPath $prior -Raw | ConvertFrom-Json
-            if($old.release.version -ne '0.8.24' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.24 cannot use update.'}
+            if($old.release.version -ne '0.8.25' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.25 cannot use update.'}
             Write-Host 'PASS: exact previous checksum manifest and document-format/launcher compatibility.'
           } finally {
             Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
@@ -287,4 +287,4 @@ jobs:
       - name: Verify exact packages and publish automatic channel
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/native_release.py publish-checksums delivery 0.8.25 b44075556b964bbc44929a5ae163f04cbe94b602 cf7412edea9f9668d0e0b5cefdd0abca3745506a unused
+        run: python3 tools/native_release.py publish-checksums delivery 0.8.26 d4e0efb0716d3825781a8d837e78ee3b7bd68eb8 cf7412edea9f9668d0e0b5cefdd0abca3745506a unused
