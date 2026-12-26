@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '834c4b30628f98d9bbad9b363d84771a1dbec8ab'
+      SCENARIO_SHA: 'cc0da77e46ece632a7ecdc1b564ab6c0329271d1'
       FORGE_SHA: 'cf7412edea9f9668d0e0b5cefdd0abca3745506a'
     steps:
       - name: Checkout pinned private application revision
@@ -170,6 +170,8 @@ jobs:
             Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps long trace and automatic region checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: faint dashed boundary separates nearly identical territory') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps region touch-up checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps draft edit session checks')){throw 'Interactive map regression evidence absent.'}
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'Optional integration architecture boundary checks passed.')){throw 'Core optional integration boundary evidence absent.'}
+            Write-Host 'PASS: common Core excludes both optional integrations; compiled optional assemblies retain their own engine references.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'Atlas native ZIP backup and independent restore passed.')){throw 'Atlas native archive regression evidence absent.'}
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'OneDrive named account: scoped connection, 3-fragment upload, exact recovery, fourth automatic rotation, quota fail-safe and changed-account rejection passed (local protocol fixture).')){throw 'OneDrive named-account regression evidence absent.'}
             Write-Host 'PASS: OneDrive scoped connection, fragmented upload, restored bytes, bounded automatic rotation and quota fail-safe in local protocol fixture (no real account).'
@@ -191,6 +193,66 @@ jobs:
             if($parseErrors.Count -ne 0){throw 'Release build script syntax validation failed (private diagnostics withheld).'}
             Write-Host 'PASS: release build script syntax.'
             Invoke-PrivateDotnet 'Checksum-channel Launcher compilation' @('build','scenario/src/ScenarioForge.Launcher/ScenarioForge.Launcher.csproj','-c','Release','-p:ScenarioForgeReleaseChecksumChannel=true','-p:ScenarioForgeNativeBuild=true','-p:ScenarioForgeTestBuild=true')
+            # Rehearse only the Installer with its exact production inputs; never activate or upload it.
+            $closureRoot=Join-Path $env:RUNNER_TEMP ('sf-optional-closure-'+[Guid]::NewGuid().ToString('N'))
+            try{
+              $null=New-Item -ItemType Directory -Path $closureRoot
+              $approved=Join-Path $closureRoot 'approved-artwork.zip'
+              $target=[IO.File]::Open($approved,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write)
+              try{
+                foreach($part in @('artwork-v6.part1','artwork-v6.part2')){
+                  $sourceStream=[IO.File]::OpenRead((Resolve-Path "scenario/release-inputs/$part").Path)
+                  try{$sourceStream.CopyTo($target)}finally{$sourceStream.Dispose()}
+                }
+              }finally{$target.Dispose()}
+              if((Get-FileHash -LiteralPath $approved -Algorithm SHA256).Hash.ToLowerInvariant() -cne '1c9df462466dfeee963b754d1464a0321aaef5fecf58d95c4ac1f507b8bd4501'){throw 'Unapproved Installer artwork.'}
+              & ./scenario/tools/Import-LauncherArtwork.ps1 -Archive $approved -RepositoryRoot (Resolve-Path scenario).Path
+              $setup=Join-Path $closureRoot 'installer'
+              Invoke-PrivateDotnet 'Production-style detached Installer publish' @('publish','scenario/src/ScenarioForge.Launcher/ScenarioForge.Launcher.csproj','-c','Release','-r','win-x64','--self-contained','true','--configfile',$config,'-o',$setup,'--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false','-p:ScenarioForgeLauncherProduction=true','-p:ScenarioForgeReleaseChecksumChannel=true')
+              $launcher=Join-Path $setup 'ScenarioForge.Launcher.exe'
+              $process=Start-Process -FilePath $launcher -ArgumentList '--release-preflight' -WorkingDirectory $setup -PassThru
+              try{
+                if(!$process.WaitForExit(60000)){ $process.Kill();throw 'Installer preflight deadline exceeded.' }
+                if($process.ExitCode -ne 0){throw 'Installer production entry probe rejected candidate.'}
+              }finally{$process.Dispose()}
+              $deps=Get-Content -LiteralPath (Join-Path $setup 'ScenarioForge.Launcher.deps.json') -Raw | ConvertFrom-Json -AsHashtable
+              $targetGraph=$deps.targets[$deps.runtimeTarget.name]
+              $graph=@{}
+              foreach($key in $targetGraph.Keys){$graph[$key.Split('/')[0]]=$targetGraph[$key]}
+              $seen=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+              $pending=[System.Collections.Generic.Queue[string]]::new()
+              $pending.Enqueue('ScenarioForge.Launcher')
+              while($pending.Count -gt 0){
+                $name=$pending.Dequeue()
+                if(!$seen.Add($name)){continue}
+                if(!$graph.ContainsKey($name)){throw 'Unresolved Installer runtime dependency.'}
+                if($graph[$name].ContainsKey('dependencies')){foreach($ref in $graph[$name].dependencies.Keys){$pending.Enqueue($ref)}}
+              }
+              $optional=@('ForgeBackup','ForgeGenerators.Core','ScenarioForge.CloudIntegration','ScenarioForge.GeneratorIntegration','Google.Apis','Google.Apis.Auth','Google.Apis.Core','Microsoft.Bcl.Cryptography','Microsoft.Identity.Client','Microsoft.IdentityModel.Abstractions','Newtonsoft.Json','System.CodeDom','System.Management','System.Security.Cryptography.ProtectedData')
+              foreach($name in $optional){
+                if($seen.Contains($name) -or $graph.ContainsKey($name) -or (Get-ChildItem -LiteralPath $setup -Recurse -File -Filter "$name.dll")){throw 'Optional library remains in Installer closure.'}
+              }
+              if($seen.Count -ne 21 -or $graph.Count -ne 21){throw 'Unexpected Installer dependency graph size.'}
+              if(Get-ChildItem -LiteralPath $setup -Recurse -File -Filter 'ForgeGenerators-*'){throw 'Optional generator notices remain in Installer.'}
+              $entries=@(Get-ChildItem -LiteralPath $setup -Recurse -Force)
+              if($entries | Where-Object {($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0}){throw 'Linked production files are not supported.'}
+              Get-ChildItem -LiteralPath $setup -Recurse -Force -File -Filter '*.pdb' | Remove-Item -Force
+              $files=@(Get-ChildItem -LiteralPath $setup -Recurse -Force -File)
+              if($files.Count -gt 2048 -or $files.Count -eq 0){throw 'Invalid Installer inventory.'}
+              if($files | Where-Object {$_.Extension -in @('.cs','.csproj','.sln','.slnx','.nupkg','.snupkg','.binlog','.log','.pfx','.pem','.key') -or $_.Name -match '^\.(git|env)'}){throw 'Unexpected private material.'}
+              foreach($name in @('settings.json','.tiptap-profile-v1','Projects','Backups')){if(Test-Path -LiteralPath (Join-Path $setup $name)){throw 'User data in measurement output.'}}
+              $expanded=[long](($files | Measure-Object -Property Length -Sum).Sum)
+              $zipPath=Join-Path $closureRoot 'installer-measurement.zip'
+              [IO.Compression.ZipFile]::CreateFromDirectory($setup,$zipPath,[IO.Compression.CompressionLevel]::Optimal,$false)
+              $archive=[IO.Compression.ZipFile]::OpenRead($zipPath)
+              try{$entryCount=$archive.Entries.Count;$archiveExpanded=[long](($archive.Entries | Measure-Object -Property Length -Sum).Sum)}
+              finally{$archive.Dispose()}
+              if($archiveExpanded -ne $expanded){throw 'Installer ZIP inventory differs.'}
+              Write-Host ("INSTALLER_CLOSURE reachable="+$seen.Count+" optional=0 files="+$files.Count+" entries="+$entryCount+" expandedBytes="+$expanded+" zipBytes="+(Get-Item -LiteralPath $zipPath).Length)
+              Write-Host 'PASS: production Installer dependency closure, non-mutating entry probe and measured archive; no publication.'
+            }finally{
+              Remove-Item -LiteralPath $closureRoot -Recurse -Force -ErrorAction SilentlyContinue
+            }
             # Validate the exact pinned helper pack with disposable synthetic data only.
             $sealedRoot=Join-Path $env:RUNNER_TEMP 'sf-sealed-cloud-fixture'
             $sealedPackage=Join-Path $sealedRoot 'package'
@@ -212,6 +274,9 @@ jobs:
             Invoke-PrivateDotnet 'Native desktop and test restore' (@('restore',$test,'--configfile',$config)+$nativeFlags+@('-p:RestoreDisableParallel=true'))
             Invoke-PrivateDotnet 'Full native desktop and test compilation' (@('build',$test,'--no-restore','-c','Release')+$nativeFlags+$serial)
             foreach($output in @('scenario/src/ScenarioForge.Avalonia/bin/Release/net10.0','scenario/tests/ScenarioForge.NativeEditorChecks/bin/Release/net10.0')){
+              foreach($requiredOptional in @('ScenarioForge.CloudIntegration.dll','ScenarioForge.GeneratorIntegration.dll','ForgeBackup.dll','ForgeGenerators.Core.dll','Google.Apis.Auth.dll','Microsoft.Identity.Client.dll')){
+                if(!(Test-Path -LiteralPath (Join-Path $output $requiredOptional) -PathType Leaf)){throw 'Desktop optional feature runtime missing.'}
+              }
               $manifest=Get-Content -LiteralPath (Join-Path $output 'artwork-runtime.json') -Raw | ConvertFrom-Json
               if($manifest.schema -ne 1 -or $manifest.platform -cne 'win-x64' -or $manifest.dllSha256 -cne $env:SF_CUSTOM_OPENCV_SHA256){throw 'Runtime provenance mismatch.'}
               if((Get-FileHash -LiteralPath (Join-Path $output 'OpenCvSharpExtern.dll')).Hash -cne $manifest.dllSha256){throw 'Consumer runtime hash mismatch.'}
