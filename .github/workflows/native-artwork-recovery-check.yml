@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '0658efad158c7140087b2dfc8a8e1a0c3199a1fc'
+      SCENARIO_SHA: 'b9f6c8c9e03c1de816fbb2837dc5574356dab891'
       FORGE_SHA: '26dbd16466da1bf53dd326c2b677bdcf265e8874'
     steps:
       - name: Checkout pinned private application revision
@@ -165,7 +165,12 @@ jobs:
             foreach($line in (Get-Content -LiteralPath $log)){
               if($line -match '^ARTWORK_SCREENING files=25 eligible=1 coldMs=\d+ warmMs=\d+$' -or $line -match '^ARTWORK_LOSSY_WEBP coldWarm=PASS diagnostics=PASS$' -or $line -match '^ARTWORK_BULK_REVIEW cards=200 found=25 selection=PASS$' -or $line -match '^ARTWORK_LEGACY provenance=PASS identical=PASS$' -or $line -match '^ARTWORK_NATIVE_SLIM moduleGate=PASS$' -or $line -match '^ARTWORK_NATIVE_LOADED sha256=[A-F0-9]{64} bytes=\d+$'){Write-Host $line}
             }
+            Invoke-PrivateDotnet 'Portable media and Windows adapter regression' @('run','--project','scenario/tests/ScenarioForge.MediaChecks','-c','Release')
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: portable audio lifecycle, Windows adapter dependency boundary and stale playback generations.')){throw 'Portable audio proof absent.'}
+            Write-Host 'PASS: portable audio lifecycle, Windows adapter dependency boundary and stale playback generations.'
             Invoke-PrivateDotnet 'Portable Core regression checks' @('run','--project','scenario/tests/ScenarioForge.CoreChecks','-c','Release')
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: portable live document projection preserves exact identities, atomic batches, restored ordering and task overview.')){throw 'Portable document state proof absent.'}
+            Write-Host 'PASS: portable live document projection preserves exact identities, atomic batches, restored ordering and task overview.'
             $galleryPerf=@(Get-Content -LiteralPath $log | Where-Object {$_ -match '^PASS: Gallery first-display synthetic strict=\d+ms display=\d+ms bytes=38797312->13631488$'})
             if($galleryPerf.Count -ne 1){throw 'Measured gallery verification evidence absent.'}
             Write-Host $galleryPerf[0]
@@ -180,6 +185,8 @@ jobs:
             Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps long trace and automatic region checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: faint dashed boundary separates nearly identical territory') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps region touch-up checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps draft edit session checks')){throw 'Interactive map regression evidence absent.'}
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: cloud credential platform boundary and legacy Windows DPAPI compatibility.')){throw 'Windows DPAPI compatibility evidence absent.'}
+            Write-Host 'PASS: cloud credential platform boundary and legacy Windows DPAPI compatibility.'
             $searchPerf=@(Get-Content -LiteralPath $log | Where-Object {$_ -match '^Search projection work: cold 121 parses; warm 0 parses/121 exact matches\.$'})
             if($searchPerf.Count -ne 1){throw 'Fresh search projection reuse evidence absent.'}
             Write-Host $searchPerf[0]
@@ -192,6 +199,10 @@ jobs:
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'OneDrive named account: scoped connection, 3-fragment upload, exact recovery, fourth automatic rotation, quota fail-safe and changed-account rejection passed (local protocol fixture).')){throw 'OneDrive named-account regression evidence absent.'}
             Write-Host 'PASS: OneDrive scoped connection, fragmented upload, restored bytes, bounded automatic rotation and quota fail-safe in local protocol fixture (no real account).'
             Invoke-PrivateDotnet 'Launcher transaction and bounded retention regression' @('run','--project','scenario/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj','-c','Release')
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: portable approved release handoff, one legacy retry, immutable Installer and document format fence.')){throw 'Portable release approval proof absent.'}
+            Write-Host 'PASS: portable approved release handoff, one legacy retry, immutable Installer and document format fence.'
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: reviewed release acquisition checks exact package bytes, cache authority, progress and corrupt-cache rejection.')){throw 'Reviewed cache acquisition proof absent.'}
+            Write-Host 'PASS: reviewed release acquisition checks exact package bytes, cache authority, progress and corrupt-cache rejection.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: update archive retention, current and previous evidence, foreign and interrupted files preserved.')){throw 'Required retention regression evidence absent.'}
             Write-Host 'PASS: four-release retention, pending and corrupt artifact protection, current and previous evidence.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: archive cleanup performance (8/6/4 ZIP verification budget; unknown handoff evidence preserved).')){throw 'Required measured cleanup performance regression evidence absent.'}
@@ -244,7 +255,7 @@ jobs:
                 if(!$graph.ContainsKey($name)){throw 'Unresolved Installer runtime dependency.'}
                 if($graph[$name].ContainsKey('dependencies')){foreach($ref in $graph[$name].dependencies.Keys){$pending.Enqueue($ref)}}
               }
-              $optional=@('ForgeBackup','ForgeGenerators.Core','ScenarioForge.CloudIntegration','ScenarioForge.GeneratorIntegration','Google.Apis','Google.Apis.Auth','Google.Apis.Core','Microsoft.Bcl.Cryptography','Microsoft.Identity.Client','Microsoft.IdentityModel.Abstractions','Newtonsoft.Json','System.CodeDom','System.Management','System.Security.Cryptography.ProtectedData')
+              $optional=@('ScenarioForge.Media','ScenarioForge.Media.Windows','NAudio','NAudio.Core','NAudio.WinMM','NAudio.Wasapi','ForgeBackup','ForgeGenerators.Core','ScenarioForge.CloudIntegration','ScenarioForge.GeneratorIntegration','Google.Apis','Google.Apis.Auth','Google.Apis.Core','Microsoft.Bcl.Cryptography','Microsoft.Identity.Client','Microsoft.IdentityModel.Abstractions','Newtonsoft.Json','System.CodeDom','System.Management','System.Security.Cryptography.ProtectedData')
               foreach($name in $optional){
                 if($seen.Contains($name) -or $graph.ContainsKey($name) -or (Get-ChildItem -LiteralPath $setup -Recurse -File -Filter "$name.dll")){throw 'Optional library remains in Installer closure.'}
               }
@@ -290,9 +301,10 @@ jobs:
             Invoke-PrivateDotnet 'Native desktop and test restore' (@('restore',$test,'--configfile',$config)+$nativeFlags+@('-p:RestoreDisableParallel=true'))
             Invoke-PrivateDotnet 'Full native desktop and test compilation' (@('build',$test,'--no-restore','-c','Release')+$nativeFlags+$serial)
             foreach($output in @('scenario/src/ScenarioForge.Avalonia/bin/Release/net10.0','scenario/tests/ScenarioForge.NativeEditorChecks/bin/Release/net10.0')){
-              foreach($requiredOptional in @('ScenarioForge.CloudIntegration.dll','ScenarioForge.GeneratorIntegration.dll','ForgeBackup.dll','ForgeGenerators.Core.dll','Google.Apis.Auth.dll','Microsoft.Identity.Client.dll')){
+              foreach($requiredOptional in @('ScenarioForge.Media.dll','ScenarioForge.Media.Windows.dll','ScenarioForge.CloudIntegration.dll','ScenarioForge.GeneratorIntegration.dll','ForgeBackup.dll','ForgeGenerators.Core.dll','Google.Apis.Auth.dll','Microsoft.Identity.Client.dll')){
                 if(!(Test-Path -LiteralPath (Join-Path $output $requiredOptional) -PathType Leaf)){throw 'Desktop optional feature runtime missing.'}
               }
+              if(!(Get-ChildItem -LiteralPath $output -Recurse -File -Filter 'NAudio*.dll')){throw 'Windows media dependency missing from desktop output.'}
               $manifest=Get-Content -LiteralPath (Join-Path $output 'artwork-runtime.json') -Raw | ConvertFrom-Json
               if($manifest.schema -ne 1 -or $manifest.platform -cne 'win-x64' -or $manifest.dllSha256 -cne $env:SF_CUSTOM_OPENCV_SHA256){throw 'Runtime provenance mismatch.'}
               if((Get-FileHash -LiteralPath (Join-Path $output 'OpenCvSharpExtern.dll')).Hash -cne $manifest.dllSha256){throw 'Consumer runtime hash mismatch.'}
