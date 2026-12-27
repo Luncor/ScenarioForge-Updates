@@ -216,7 +216,7 @@ jobs:
             if($galleryPerf.Count -ne 1){throw 'Final gallery proof absent.'}
             Write-Host $galleryPerf[0]
             $previewPerf=@(Get-Content -LiteralPath $log | Where-Object {$_ -match '^PASS: Gallery opening large preview=\d+ms audit=\d+ms rows=140 bytes=293601280$'})
-            if($previewPerf.Count -ne 1 -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: preliminary gallery is read-only and full audit remains mandatory.')){throw 'Preliminary gallery verification evidence absent.'}
+            if($previewPerf.Count -ne 1 -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: Gallery preview unverified rows=6') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS  Gallery fast preview: cannot authorize maintenance') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS  Gallery fast preview: background audit still hashes all 280 MiB and reports unreadable history')){throw 'Preliminary gallery verification evidence absent.'}
             Write-Host $previewPerf[0]
             Write-Host 'PASS: preliminary gallery is read-only and full audit remains mandatory.'
             # Recheck atlas against the production candidate.
