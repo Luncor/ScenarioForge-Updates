@@ -35,7 +35,9 @@ jobs:
           if((git -C scenario rev-parse HEAD).Trim() -cne $env:SCENARIO_SHA){throw 'Revision mismatch.'}
           $log=Join-Path $env:RUNNER_TEMP 'sf-gallery-red-private.log'
           try {
-            dotnet run --project scenario/tests/ScenarioForge.CoreChecks -c Release *> $log
+            $env:NUGET_PACKAGES=Join-Path $env:RUNNER_TEMP 'sf-gallery-red-cache'
+            dotnet build scenario/tests/ScenarioForge.CoreChecks -c Release --disable-build-servers -m:1 -p:BuildInParallel=false -p:UseSharedCompilation=false -p:RestoreDisableParallel=true *> $log
+            if($LASTEXITCODE -eq 0){dotnet run --project scenario/tests/ScenarioForge.CoreChecks --no-build --no-restore -c Release *>> $log}
             $code=$LASTEXITCODE
             Write-Host ('Baseline exit='+$code)
             Write-Host ('PASS rows='+@(Get-Content -LiteralPath $log | Where-Object {$_ -match '^PASS '}).Count)
