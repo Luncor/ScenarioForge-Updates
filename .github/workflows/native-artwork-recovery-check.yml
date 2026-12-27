@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 20
     env:
-      SCENARIO_SHA: 'f6dea00a17fcaaf1dd3a2d7ff38252bfccb9cf8d'
+      SCENARIO_SHA: '954681026ac96ed16bab08bfb74625e9637b3789'
     steps:
       - uses: actions/checkout@v5
         with:
@@ -37,6 +37,12 @@ jobs:
           try {
             dotnet run --project scenario/tests/ScenarioForge.CoreChecks -c Release *> $log
             $code=$LASTEXITCODE
+            Write-Host ('Baseline exit='+$code)
+            Write-Host ('PASS rows='+@(Get-Content -LiteralPath $log | Where-Object {$_ -match '^PASS '}).Count)
+            foreach($line in (Get-Content -LiteralPath $log)){
+              if($line -match 'SCENARIOFORGE CORE CHECK FAILED'){Write-Host 'Core assertion runner reached failure.'}
+              if($line -match '^System\.([A-Za-z0-9.]+Exception):'){Write-Host ('Failure category: '+$Matches[1])}
+            }
             if($code -eq 0){throw 'Regression did not fail on prior code.'}
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'FAIL  Gallery fast preview: separate unverified path rows before hashing or history acquisition')){
               foreach($line in (Get-Content -LiteralPath $log)){
@@ -45,6 +51,7 @@ jobs:
               throw 'Baseline failed before reaching expected behavior assertion.'
             }
             Write-Host 'PASS: baseline failed expected unverified preview behavior assertion.'
+            $global:LASTEXITCODE=0
           } finally {
             Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
             Remove-Item -LiteralPath scenario -Recurse -Force -ErrorAction SilentlyContinue
