@@ -169,7 +169,40 @@ jobs:
             $audit='scenario/tools/DependencyAudit/DependencyAudit.csproj'
             Invoke-PrivateDotnet 'Dependency audit tool compilation' @('build',$audit,'-c','Release')
             function Invoke-DependencyAudit([string]$mode,[string[]]$parameters) {
-              Invoke-PrivateDotnet 'Dependency audit' (@('run','--project',$audit,'--no-build','-c','Release','--',$mode)+$parameters)
+              try {Invoke-PrivateDotnet 'Dependency audit' (@('run','--project',$audit,'--no-build','-c','Release','--',$mode)+$parameters)}
+              catch {
+                $failure=@(Get-Content -LiteralPath $log | Where-Object {$_ -like 'DEPENDENCY AUDIT FAILED:*'} | Select-Object -Last 1)
+                if($failure.Count -eq 1){
+                  $s=[string]$failure[0];$code='other'
+                  if($s -match 'Private or test publication artifact:'){$code='payload'}
+                  elseif($s -match 'Obsolete separate MigrationWorker subtree|Missing shared-root application or worker entry|Missing production apphost'){$code='layout'}
+                  elseif($s -match 'shared application/worker runtime library identities|Shared app/worker runtime targets disagree|Worker deps target must contain'){$code='shared-identity'}
+                  elseif($s -match 'resolved project closure'){$code='project-closure'}
+                  elseif($s -match 'resolved direct packages'){$code='direct-package'}
+                  elseif($s -match 'NAudio|Speech audio package'){$code='audio-pin'}
+                  elseif($s -match 'Required dependency evidence object|Dependency lacks identity|Multiple resolved versions|Dependency type disagreement|Dependency type absent'){$code='graph-evidence'}
+                  elseif($s -match 'Unknown project dependency|Unknown project path|Unregistered project'){$code='project-identity'}
+                  elseif($s -match 'Installer dependency leak|foreign optional engine dependency|acquired .*dependency|portable contract acquired'){$code='boundary'}
+                  elseif($s -match 'Expected a managed assembly|Requested assembly|non-framework assembly reference|undeclared application assembly reference'){$code='assembly'}
+                  elseif($s -match 'Unexpected production runtime target'){$code='runtime-target'}
+                  elseif($s -match 'Linked publication'){$code='linked-file'}
+                  elseif($s -match 'Could not find|FileNotFound|DirectoryNotFound'){$code='missing-file'}
+                  $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($s)))
+                  Write-Host ("DEPENDENCY_DIAGNOSTIC category="+$code+" hash="+$digest)
+                  if($s -match 'duplicates=(\d+)\.') {Write-Host ('DEPENDENCY_DUPLICATES count='+$Matches[1])}
+                  if($s -match 'unexpected \[(.*?)\], missing \[(.*?)\]'){
+                    $un=$Matches[1];$mi=$Matches[2]
+                    foreach($kind in @('unexpected','missing')){
+                      $values=if($kind -eq 'unexpected'){$un}else{$mi}
+                      foreach($value in ($values -split ', ' | Where-Object {$_})){
+                        $h=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($value)))
+                        Write-Host ("DEPENDENCY_ID kind="+$kind+" hash="+$h)
+                      }
+                    }
+                  }
+                }
+                throw 'Dependency check failed (private diagnostics withheld).'
+              }
               $proof=@(Get-Content -LiteralPath $log | Where-Object {
                 $_ -match '^PASS: (?:103 dependency guard controls \(synthetic controls, not a restore/publication\)\.|69 evaluated project/configuration combinations\. No transitive package resolution claimed by this mode\.|[A-Za-z.]+ restored asset evidence: \d+ target graph\(s\), \d+ direct package request\(s\) \(only the present targets\)\.|[A-Za-z.]+ direct assembly metadata references: \d+ \(no assembly load\)\.|(?:app|worker|installer) publication dependency and clean artifact inventory \(\d+ files\)\.)$'
               })
@@ -223,10 +256,15 @@ jobs:
                 $assets=Join-Path $repo ('src/'+$projectId+'/obj/project.assets.json')
                 Invoke-DependencyAudit '--assets' @($repo,$assets)
               }
-              foreach($role in @('app','worker')){Invoke-DependencyAudit '--publish' @($role,$app)}
-              Invoke-DependencyAudit '--publish' @('installer',$bootstrap)
+              $boundaryFailure=$false
+              foreach($role in @('app','worker','installer')){
+                $folder=if($role -eq 'installer'){$bootstrap}else{$app}
+                try {Invoke-DependencyAudit '--publish' @($role,$folder)}
+                catch{$boundaryFailure=$true;Write-Host ("DEPENDENCY_REJECT role="+$role)}
+              }
               foreach($projectId in @('ScenarioForge.Core','ForgeMaps.Core','ForgeGenerators.Core','ScenarioForge.Media','ScenarioForge.Media.Windows','ScenarioForge.CloudIntegration','ScenarioForge.GeneratorIntegration','ScenarioForge.Analysis.Engines','ScenarioForge.Translation.Windows','ScenarioForge.Speech.Windows')){
-                Invoke-DependencyAudit '--assembly' @($projectId,(Join-Path $app ($projectId+'.dll')))
+                try {Invoke-DependencyAudit '--assembly' @($projectId,(Join-Path $app ($projectId+'.dll')))}
+                catch{$boundaryFailure=$true;Write-Host 'DEPENDENCY_REJECT role=assembly'}
               }
               Remove-Item -LiteralPath $app -Recurse -Force
               $stage='previous'
@@ -267,6 +305,7 @@ jobs:
               }
               if($exit -ne 0 -or @($required | Where-Object {$_ -notin $lines}).Count -ne 0){throw 'Actual checksum migration rehearsal failed.'}
               Write-Host 'PASS: complete hosted checksum migration and previous interruption recovery; no publication.'
+              if($boundaryFailure){$stage='dependency';throw 'One or more independent dependency checks rejected the package.'}
             }catch{Write-Host ('Rehearsal stage: '+$stage);throw 'Detached dependency package qualification failed; private diagnostics withheld.'}
             finally{
               foreach($name in @('SF_CI_REHEARSAL_ROOT','SF_CI_REHEARSAL_VERSION','SF_CI_REHEARSAL_PREVIOUS_VERSION','SF_CI_REHEARSAL_EXPECT_SHARED_WORKER')){Remove-Item ('Env:'+$name) -ErrorAction SilentlyContinue}
