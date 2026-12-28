@@ -15,8 +15,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '680f370dff0ab022df1fb689c9a21160a8a5cfd6'
-      FORGE_SHA: '26dbd16466da1bf53dd326c2b677bdcf265e8874'
+      SCENARIO_SHA: 'e3c2d15eaa1017c12e2434c0c6f127f5ff0777d9'
+      FORGE_SHA: '3cebb3dbd460301e671c458cf6085c0996757488'
     steps:
       - name: Checkout pinned private application revision
         uses: actions/checkout@v5
@@ -25,15 +25,6 @@ jobs:
           ref: ${{ env.SCENARIO_SHA }}
           token: ${{ secrets.SOURCE_READ_TOKEN }}
           path: scenario
-          persist-credentials: false
-          fetch-depth: 1
-      - name: Checkout pinned pre-fix regression fixture
-        uses: actions/checkout@v5
-        with:
-          repository: Luncor/ScenarioForge
-          ref: 3a28a8a34c0056c0d5020edb51ae569ce949ebd1
-          token: ${{ secrets.SOURCE_READ_TOKEN }}
-          path: scenario-red
           persist-credentials: false
           fetch-depth: 1
       - name: Checkout pinned private editor revision
@@ -127,7 +118,7 @@ jobs:
           if ((git -C scenario rev-parse HEAD).Trim() -cne $env:SCENARIO_SHA -or (git -C forge rev-parse HEAD).Trim() -cne $env:FORGE_SHA) { throw 'Pinned revision mismatch.' }
           [xml]$props=Get-Content -LiteralPath 'scenario/src/NativeRelease.props' -Raw
           $version=$props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorPackageVersion').InnerText
-          if ($props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorSourceRevision').InnerText -cne $env:FORGE_SHA -or $version -cne '0.1.0-preview.12') { throw 'Editor provenance mismatch.' }
+          if ($props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorSourceRevision').InnerText -cne $env:FORGE_SHA -or $version -cne '0.1.0-preview.13') { throw 'Editor provenance mismatch.' }
           $log=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private.log'
           $feed=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private-feed'
           $env:NUGET_PACKAGES=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private-packages'
@@ -180,53 +171,9 @@ jobs:
             $escaped=[System.Security.SecurityElement]::Escape($feed)
             @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
 
-            # Prove the focused regressions catch the original behavior. This
-            # checkout contains only test changes and faithful pre-fix seams.
-            if((git -C scenario-red rev-parse HEAD).Trim() -cne '3a28a8a34c0056c0d5020edb51ae569ce949ebd1'){throw 'Pre-fix regression fixture mismatch.'}
-            $redSerial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false','-p:RestoreDisableParallel=true')
-            $redCore='scenario-red/tests/ScenarioForge.CoreChecks/ScenarioForge.CoreChecks.csproj'
-            Invoke-PrivateDotnet 'Pre-fix portable Core compile' (@('build',$redCore,'-c','Release')+$redSerial)
-            foreach($probe in @(
-              @{Arg='--maintenance-atomic';Marker='Atomic staging bytes are flushed to disk before either publication path.';Name='durable publication'},
-              @{Arg='--maintenance-xml';Marker='Legacy Introduction image discovery rejects DTD processing.';Name='legacy XML DTD boundary'},
-              @{Arg='--maintenance-asset';Marker='Asset size reader cancellation is not treated as a zero-byte asset.';Name='asset cancellation'}
-            )){
-              dotnet run --project $redCore --no-build --no-restore -c Release -- $probe.Arg *> $log
-              if($LASTEXITCODE -eq 0 -or -not (Select-String -LiteralPath $log -SimpleMatch $probe.Marker)){throw ('Pre-fix Core regression did not fail as expected: '+$probe.Name)}
-              if($probe.Arg -eq '--maintenance-atomic'){
-                $timing=@(Get-Content -LiteralPath $log | Where-Object {$_ -match '^ATOMIC_TIMING sample=25 bytes=65536 writes_ms=\d+ noop_ms=\d+$'})
-                if($timing.Count -ne 1){throw 'Pre-fix timing sample absent.'}
-                Write-Host ('BASELINE '+$timing[0])
-              }
-              Write-Host ('RED: '+$probe.Name+' fails on pre-fix code.')
-            }
-            $redLauncher='scenario-red/tests/ScenarioForge.LauncherChecks/ScenarioForge.LauncherChecks.csproj'
-            Invoke-PrivateDotnet 'Pre-fix Launcher compile' (@('build',$redLauncher,'-c','Release')+$redSerial)
-            dotnet run --project $redLauncher --no-build --no-restore -c Release *> $log
-            if($LASTEXITCODE -eq 0 -or -not (Select-String -LiteralPath $log -Pattern 'Win32Exception \(6\)') -or -not (Select-String -LiteralPath $log -SimpleMatch 'LauncherLifecycleChecks')){throw 'Pre-fix launcher race regression did not fail as expected.'}
-            Write-Host 'RED: existing process exit race reproduced.'
-            $redStorage='scenario-red/tests/ScenarioForge.NativeStorageChecks/ScenarioForge.NativeStorageChecks.csproj'
-            Invoke-PrivateDotnet 'Pre-fix storage compile' (@('build',$redStorage,'-c','Release')+$redSerial)
-            dotnet run --project $redStorage --no-build --no-restore -c Release *> $log
-            if($LASTEXITCODE -eq 0 -or -not (Select-String -LiteralPath $log -SimpleMatch 'Cloud cleanup must retain the original exception and mark residual recovery-key material.')){throw 'Pre-fix cloud cleanup regression did not fail as expected.'}
-            Write-Host 'RED: cleanup masks original failure.'
-            $redUi='scenario-red/tests/ScenarioForge.NativeEditorChecks/ScenarioForge.NativeEditorChecks.csproj'
-            $redUiFlags=@('-p:ScenarioForgeTestBuild=true','-p:ScenarioForgeNativeBuild=true')
-            Invoke-PrivateDotnet 'Pre-fix native test restore' (@('restore',$redUi,'--configfile',$config)+$redUiFlags+@('-p:RestoreDisableParallel=true'))
-            Invoke-PrivateDotnet 'Pre-fix native test compile' (@('build',$redUi,'--no-restore','-c','Release')+$redUiFlags+$redSerial)
-            $env:SF_GALLERY_REAL_RENDER='0'
-            dotnet test $redUi --no-build --no-restore -c Release @redUiFlags --filter 'FullyQualifiedName~MaintenanceUiFailureChecks|FullyQualifiedName~CloudDialogPreservesFailureAndReportsResidualWarningBeforeReadiness' --results-directory $results --logger 'trx;LogFileName=maintenance-red.trx' *> $log
-            if($LASTEXITCODE -eq 0 -or !(Test-Path -LiteralPath (Join-Path $results 'maintenance-red.trx'))){throw 'Pre-fix UI regression report absent.'}
-            [xml]$redReport=Get-Content -LiteralPath (Join-Path $results 'maintenance-red.trx') -Raw
-            $redCases=@($redReport.SelectNodes("//*[local-name()='UnitTestResult']"))
-            foreach($redName in @('AutomaticBackupReadinessFailureStaysInsideTheTimerBoundary','GalleryUsageFailureDoesNotEscapeTheButtonOrLoseScanWarning','MalformedMusicPreferencesArePreservedAndDiagnosedWithoutContent','CloudDialogPreservesFailureAndReportsResidualWarningBeforeReadiness')){
-              $case=@($redCases | Where-Object {$_.testName -match $redName})
-              if($case.Count -ne 1 -or $case[0].outcome -ne 'Failed'){throw 'Expected pre-fix UI failure not reproduced.'}
-            }
-            if($redCases.Count -ne 4){throw 'Unexpected pre-fix UI result count.'}
-            Write-Host 'RED: four focused timer/gallery/music/cloud failure regressions reproduced. No publication.'
-            Remove-Item -LiteralPath (Join-Path $results 'maintenance-red.trx') -Force
-            Remove-Item Env:SF_GALLERY_REAL_RENDER -ErrorAction SilentlyContinue
+            # The exact pre-fix maintenance RED evidence is archived in 52262710461.
+            # This component-only qualification retains all forward maintenance checks.
+            # Do not rerun the old preview.12 fixture against a different package feed.
             # Run non-native Core variants before the desktop build. Never rebuild
             # their shared intermediate files while a native compiler is running.
             Invoke-PrivateDotnet 'Matching and recovery storage regression' @('run','--project','scenario/tests/ScenarioForge.ImageMatchingChecks','-c','Release')
@@ -406,6 +353,14 @@ jobs:
               if(Get-ChildItem -LiteralPath $output -File -Recurse -Filter '*ffmpeg*.dll'){throw 'Unexpected FFmpeg runtime in consumer output.'}
             }
             Write-Host 'PASS: runtime and notice hashes in both consumer outputs.'
+            foreach($dependencyManifest in @('scenario/src/ScenarioForge.Avalonia/bin/Release/net10.0/ScenarioForge.Avalonia.Test.deps.json','scenario/tests/ScenarioForge.NativeEditorChecks/bin/Release/net10.0/ScenarioForge.NativeEditorChecks.deps.json')){
+              $dependencies=Get-Content -LiteralPath $dependencyManifest -Raw | ConvertFrom-Json -AsHashtable
+              foreach($id in @('ForgeRichEditor.Core','ForgeRichEditor.Engine','ForgeRichEditor.Avalonia')){
+                $actual=@($dependencies.libraries.Keys | Where-Object {$_ -like "$id/*"})
+                if($actual.Count -ne 1 -or $actual[0] -cne "$id/$version"){throw 'Resolved shared editor package provenance differs.'}
+              }
+            }
+            Write-Host 'PASS: exact shared ForgeRichEditor Core, Engine and Avalonia preview.13 binary dependencies in both consumers.'
             New-Item -ItemType Directory -Force -Path $results | Out-Null
             # Use complementary filters: the synthetic layout backend is not
             # interchangeable with real Skia. Build once and execute every case.
@@ -542,4 +497,4 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'scenario-red'),(Join-Path $env:GITHUB_WORKSPACE 'forge') -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge') -Recurse -Force -ErrorAction SilentlyContinue
