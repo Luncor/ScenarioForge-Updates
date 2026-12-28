@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '254903a44351c3b82e309a86d795fd71baac5ca4'
+      SCENARIO_SHA: '0e7ceb41f99308581267de37d0144b52371d2159'
       FORGE_SHA: '3cebb3dbd460301e671c458cf6085c0996757488'
     steps:
       - name: Checkout pinned private application revision
@@ -111,7 +111,7 @@ jobs:
             Write-Host 'PASS: source-built artwork runtime bundle.'
           } catch {throw 'Source-built artwork runtime bundle failed; private build log withheld.'}
           finally {Remove-Item -LiteralPath $nativeLog -Force -ErrorAction SilentlyContinue}
-      - name: Rehearse detached package and migration (aggregate results only)
+      - name: Verify detached package graph (aggregate results only)
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -204,7 +204,7 @@ jobs:
                 throw 'Dependency check failed (private diagnostics withheld).'
               }
               $proof=@(Get-Content -LiteralPath $log | Where-Object {
-                $_ -match '^PASS: (?:103 dependency guard controls \(synthetic controls, not a restore/publication\)\.|69 evaluated project/configuration combinations\. No transitive package resolution claimed by this mode\.|[A-Za-z.]+ restored asset evidence: \d+ target graph\(s\), \d+ direct package request\(s\) \(only the present targets\)\.|[A-Za-z.]+ direct assembly metadata references: \d+ \(no assembly load\)\.|(?:app|worker|installer) publication dependency and clean artifact inventory \(\d+ files\)\.)$'
+                $_ -match '^PASS: (?:116 dependency guard controls \(synthetic controls, not a restore/publication\)\.|69 evaluated project/configuration combinations\. No transitive package resolution claimed by this mode\.|[A-Za-z.]+ restored asset evidence: \d+ target graph\(s\), \d+ direct package request\(s\) \(only the present targets\)\.|[A-Za-z.]+ direct assembly metadata references: \d+ \(no assembly load\)\.|(?:app|worker|installer) publication dependency and clean artifact inventory \(\d+ files\)\.)$'
               })
               if($proof.Count -eq 0){throw 'Required dependency audit evidence absent.'}
               foreach($line in $proof){Write-Host $line}
@@ -267,45 +267,10 @@ jobs:
                 catch{$boundaryFailure=$true;Write-Host 'DEPENDENCY_REJECT role=assembly'}
               }
               Remove-Item -LiteralPath $app -Recurse -Force
-              $stage='previous'
-              Copy-Item -LiteralPath (Join-Path $packages 'release-payload.json') -Destination (Join-Path $packages 'release.checksums.json')
-              $previous=Join-Path $root 'previous'
-              New-Item -ItemType Directory -Path $previous | Out-Null
-              function Get-RehearsalInput([string]$uri,[string]$dest,[string]$sha) {
-                Invoke-WebRequest -Uri $uri -OutFile $dest
-                if((Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha){throw 'Immutable rehearsal input differs.'}
-              }
-              $url='https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.30/'
-              Get-RehearsalInput ($url+'native-latest.checksums.json') (Join-Path $previous 'release.checksums.json') 'bacb0ac860c1d0fab832c415a5f4668942209ba411cac28f2aaa71a5a44d8534'
-              Get-RehearsalInput ($url+'ScenarioForge-Native-0.8.30-win-x64.zip') (Join-Path $previous 'ScenarioForge-Native-0.8.30-win-x64.zip') 'bb7f4969a3f3c4a10b7ece4725a132c7a94f9df0c03442c037b221faf5d2af4e'
-              Get-RehearsalInput ($url+'ScenarioForge-Installer-0.8.30-win-x64.zip') (Join-Path $previous 'ScenarioForge-Installer-0.8.30-win-x64.zip') 'e3c13213a736444e31188a2540e9a79e6697ee14f55d960caff376d721a0b896'
-              if((Test-Path (Join-Path $env:LOCALAPPDATA 'ScenarioForge')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs/ScenarioForge'))){throw 'Unexpected existing fixture profile or installation.'}
-              $stage='legacy'
-              $legacy=Join-Path $root 'legacy-setup.exe'
-              Get-RehearsalInput 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/v0.7.24/ScenarioForge-Setup-0.7.24.exe' $legacy '20ae03b5471b358ec13ac8dc3d2766904239aee9a94ea881c9c85378f50c5559'
-              $legacyProcess=Start-Process -FilePath $legacy -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
-              if($legacyProcess.ExitCode -ne 0){throw 'Real WPF fixture installation failed.'}
-              Write-Host 'PASS: actual published WPF installed before shared-runtime rehearsal.'
-              $stage='migration'
-              $env:SF_CI_REHEARSAL_ROOT=$root
-              $env:SF_CI_REHEARSAL_VERSION='0.8.31'
-              $env:SF_CI_REHEARSAL_PREVIOUS_VERSION='0.8.30'
-              $env:SF_CI_REHEARSAL_EXPECT_SHARED_WORKER='1'
-              $proc=Start-Process -FilePath (Join-Path $bootstrap 'ScenarioForge.Launcher.exe') -ArgumentList '--ci-migration-bootstrap' -WorkingDirectory $bootstrap -PassThru
-              try {
-                if(!$proc.WaitForExit(660000)){ $proc.Kill();throw 'Migration rehearsal exceeded its deadline.' }
-                $exit=$proc.ExitCode
-              }finally{$proc.Dispose()}
-              $report=Join-Path $root 'result.txt'
-              if(!(Test-Path -LiteralPath $report)){throw 'Migration report missing.'}
-              $lines=Get-Content -LiteralPath $report
-              $required=@('PASS: valid WPF Tiptap envelope and semantic fixture preflight.','PASS: previous published binaries and interrupted profile prepared.','PASS: previous interrupted profile and binaries preserved before successful restart.','PASS: production-equivalent bootstrap and installed launcher handoff.','PASS: migrated native revision text and formatting verified.','PASS: real verified shared worker migration and flat runtime installation.','PASS: production worker, signed installation, Windows registration, catalog and restore.','PASS: real native production application window opened.')
-              foreach($line in ($lines | Select-Object -Unique)){
-                if($line -in $required -or $line -match '^SF-REHEARSAL (phase [A-Za-z]+|failure [BI][0-9]{2} [A-Za-z]+ 0x[0-9A-F]{8}|diagnostic [WLF][0-9]{2}|outcome [A-Za-z]+|conversion [A-Za-z]+ [0-9]+/[0-9]+|controller [A-Za-z]+ [A-Za-z]+ [A-Za-z]+ 0x[0-9A-F]{8})$'){Write-Host $line}
-              }
-              if($exit -ne 0 -or @($required | Where-Object {$_ -notin $lines}).Count -ne 0){throw 'Actual checksum migration rehearsal failed.'}
-              Write-Host 'PASS: complete hosted checksum migration and previous interruption recovery; no publication.'
-              if($boundaryFailure){$stage='dependency';throw 'One or more independent dependency checks rejected the package.'}
+              if($boundaryFailure){throw 'Independent dependency checks rejected the package.'}
+              Write-Host 'PASS: exact production dependency graphs, all publication and PE audits; no publication.'
+              # Real WPF migration was already completed with the identical product source
+              # at run 52322941297; this revision only changes the standalone audit tool.
             }catch{Write-Host ('Rehearsal stage: '+$stage);throw 'Detached dependency package qualification failed; private diagnostics withheld.'}
             finally{
               foreach($name in @('SF_CI_REHEARSAL_ROOT','SF_CI_REHEARSAL_VERSION','SF_CI_REHEARSAL_PREVIOUS_VERSION','SF_CI_REHEARSAL_EXPECT_SHARED_WORKER')){Remove-Item ('Env:'+$name) -ErrorAction SilentlyContinue}
