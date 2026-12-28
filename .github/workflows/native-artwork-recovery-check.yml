@@ -496,18 +496,7 @@ jobs:
             function Invoke-DependencyAudit([string]$mode,[string[]]$parameters) {
               Invoke-PrivateDotnet 'Dependency audit' (@('run','--project',$audit,'--no-build','-c','Release','--',$mode)+$parameters)
               $proof=@(Get-Content -LiteralPath $log | Where-Object {
-                $_ -match '^PASS: (?:103 dependency guard controls|69 evaluated project/configuration combinations|[A-Za-z.]+ restored asset evidence: \d+ target graph\(s\), \d+ direct package request\(s\)|[A-Za-z.]+ direct assembly metadata references: \d+|(?:app|worker|installer) publication dependency and clean artifact inventory \(\d+ files\))
-
-          } finally {
-            Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
-            Remove-Item Env:SF_GALLERY_REAL_RENDER,Env:SF_LORE_METRIC_DIR -ErrorAction SilentlyContinue
-          }
-      - name: Remove checked-out private source
-        if: always()
-        shell: pwsh
-        run: |
-          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge') -Recurse -Force -ErrorAction SilentlyContinue
-
+                $_ -match '^PASS: (?:103 dependency guard controls|69 evaluated project/configuration combinations|[A-Za-z.]+ restored asset evidence: \d+ target graph\(s\), \d+ direct package request\(s\)|[A-Za-z.]+ direct assembly metadata references: \d+|(?:app|worker|installer) publication dependency and clean artifact inventory \(\d+ files\))$'
               })
               if($proof.Count -eq 0){throw 'Required dependency audit evidence absent.'}
               foreach($line in $proof){Write-Host $line}
@@ -529,30 +518,8 @@ jobs:
                 & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $packages -SourceRevision $env:SCENARIO_SHA -ChecksumChannel -ChecksumRehearsal *> $log
               } catch {$buildFailed=$true}
               foreach($line in (Get-Content -LiteralPath $log)){
-                if($line -match '^\{"shared_count": \d+, "shared_expanded_bytes": \d+, "worker_entry_bytes": \d+, "worker_entry_count": 4\}
-
-          } finally {
-            Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
-            Remove-Item Env:SF_GALLERY_REAL_RENDER,Env:SF_LORE_METRIC_DIR -ErrorAction SilentlyContinue
-          }
-      - name: Remove checked-out private source
-        if: always()
-        shell: pwsh
-        run: |
-          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge') -Recurse -Force -ErrorAction SilentlyContinue
- -or
-                   $line -match '^Build diagnostics: [A-Z0-9, ]*
-
-          } finally {
-            Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
-            Remove-Item Env:SF_GALLERY_REAL_RENDER,Env:SF_LORE_METRIC_DIR -ErrorAction SilentlyContinue
-          }
-      - name: Remove checked-out private source
-        if: always()
-        shell: pwsh
-        run: |
-          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge') -Recurse -Force -ErrorAction SilentlyContinue
- -or
+                if($line -match '^\{"shared_count": \d+, "shared_expanded_bytes": \d+, "worker_entry_bytes": \d+, "worker_entry_count": 4\}$' -or
+                   $line -match '^Build diagnostics: [A-Z0-9, ]*$' -or
                    $line -in @('PASS: Production native app','PASS: Production migration worker','PASS: independently published app and worker artwork runtime bytes.','PASS: exact shared runtime consolidation, both independent production entry probes.','PASS: all three production non-mutating entry probes.','PASS: archived artwork runtime and notice hashes.','PASS: exact production package inventory and unsigned release payload prepared.')){Write-Host $line}
               }
               if($buildFailed){throw 'Detached checksum rehearsal package preparation failed.'}
@@ -613,18 +580,7 @@ jobs:
               $lines=Get-Content -LiteralPath $report
               $required=@('PASS: valid WPF Tiptap envelope and semantic fixture preflight.','PASS: previous published binaries and interrupted profile prepared.','PASS: previous interrupted profile and binaries preserved before successful restart.','PASS: production-equivalent bootstrap and installed launcher handoff.','PASS: migrated native revision text and formatting verified.','PASS: real verified shared worker migration and flat runtime installation.','PASS: production worker, signed installation, Windows registration, catalog and restore.','PASS: real native production application window opened.')
               foreach($line in ($lines | Select-Object -Unique)){
-                if($line -in $required -or $line -match '^SF-REHEARSAL (phase [A-Za-z]+|failure [BI][0-9]{2} [A-Za-z]+ 0x[0-9A-F]{8}|diagnostic [WLF][0-9]{2}|outcome [A-Za-z]+|conversion [A-Za-z]+ [0-9]+/[0-9]+|controller [A-Za-z]+ [A-Za-z]+ [A-Za-z]+ 0x[0-9A-F]{8})
-
-          } finally {
-            Remove-Item -LiteralPath $log,$feed,$env:NUGET_PACKAGES,$config,$results -Recurse -Force -ErrorAction SilentlyContinue
-            Remove-Item Env:SF_GALLERY_REAL_RENDER,Env:SF_LORE_METRIC_DIR -ErrorAction SilentlyContinue
-          }
-      - name: Remove checked-out private source
-        if: always()
-        shell: pwsh
-        run: |
-          Remove-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'scenario'),(Join-Path $env:GITHUB_WORKSPACE 'forge') -Recurse -Force -ErrorAction SilentlyContinue
-){Write-Host $line}
+                if($line -in $required -or $line -match '^SF-REHEARSAL (phase [A-Za-z]+|failure [BI][0-9]{2} [A-Za-z]+ 0x[0-9A-F]{8}|diagnostic [WLF][0-9]{2}|outcome [A-Za-z]+|conversion [A-Za-z]+ [0-9]+/[0-9]+|controller [A-Za-z]+ [A-Za-z]+ [A-Za-z]+ 0x[0-9A-F]{8})$'){Write-Host $line}
               }
               if($exit -ne 0 -or @($required | Where-Object {$_ -notin $lines}).Count -ne 0){throw 'Actual checksum migration rehearsal failed.'}
               Write-Host 'PASS: complete hosted checksum migration and previous interruption recovery; no publication.'
