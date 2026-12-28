@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: 'c7420ee655a9dbf15051b22030f086ad8e78723d'
+      SCENARIO_SHA: '254903a44351c3b82e309a86d795fd71baac5ca4'
       FORGE_SHA: '3cebb3dbd460301e671c458cf6085c0996757488'
     steps:
       - name: Checkout pinned private application revision
@@ -496,7 +496,7 @@ jobs:
             function Invoke-DependencyAudit([string]$mode,[string[]]$parameters) {
               Invoke-PrivateDotnet 'Dependency audit' (@('run','--project',$audit,'--no-build','-c','Release','--',$mode)+$parameters)
               $proof=@(Get-Content -LiteralPath $log | Where-Object {
-                $_ -match '^PASS: (?:103 dependency guard controls|69 evaluated project/configuration combinations|[A-Za-z.]+ restored asset evidence: \d+ target graph\(s\), \d+ direct package request\(s\)|[A-Za-z.]+ direct assembly metadata references: \d+|(?:app|worker|installer) publication dependency and clean artifact inventory \(\d+ files\))$'
+                $_ -match '^PASS: (?:103 dependency guard controls \(synthetic controls, not a restore/publication\)\.|69 evaluated project/configuration combinations\. No transitive package resolution claimed by this mode\.|[A-Za-z.]+ restored asset evidence: \d+ target graph\(s\), \d+ direct package request\(s\) \(only the present targets\)\.|[A-Za-z.]+ direct assembly metadata references: \d+ \(no assembly load\)\.|(?:app|worker|installer) publication dependency and clean artifact inventory \(\d+ files\)\.)$'
               })
               if($proof.Count -eq 0){throw 'Required dependency audit evidence absent.'}
               foreach($line in $proof){Write-Host $line}
