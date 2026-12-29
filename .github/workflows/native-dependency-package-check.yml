@@ -15,8 +15,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '0e7ceb41f99308581267de37d0144b52371d2159'
-      FORGE_SHA: '3cebb3dbd460301e671c458cf6085c0996757488'
+      SCENARIO_SHA: '44b21ec49cae70bd513b86163863704578fd884f'
+      FORGE_SHA: '1439899237e2bf5956227e44dab7d1c47868f045'
     steps:
       - name: Checkout pinned private application revision
         uses: actions/checkout@v5
@@ -111,14 +111,14 @@ jobs:
             Write-Host 'PASS: source-built artwork runtime bundle.'
           } catch {throw 'Source-built artwork runtime bundle failed; private build log withheld.'}
           finally {Remove-Item -LiteralPath $nativeLog -Force -ErrorAction SilentlyContinue}
-      - name: Verify detached package graph (aggregate results only)
+      - name: Rehearse exact detached migration (aggregate results only)
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           if ((git -C scenario rev-parse HEAD).Trim() -cne $env:SCENARIO_SHA -or (git -C forge rev-parse HEAD).Trim() -cne $env:FORGE_SHA) { throw 'Pinned revision mismatch.' }
           [xml]$props=Get-Content -LiteralPath 'scenario/src/NativeRelease.props' -Raw
           $version=$props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorPackageVersion').InnerText
-          if ($props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorSourceRevision').InnerText -cne $env:FORGE_SHA -or $version -cne '0.1.0-preview.13') { throw 'Editor provenance mismatch.' }
+          if ($props.SelectSingleNode('/Project/PropertyGroup/ForgeEditorSourceRevision').InnerText -cne $env:FORGE_SHA -or $version -cne '0.1.0-preview.14') { throw 'Editor provenance mismatch.' }
           $log=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private.log'
           $feed=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private-feed'
           $env:NUGET_PACKAGES=Join-Path $env:RUNNER_TEMP 'artwork-recovery-private-packages'
@@ -169,40 +169,7 @@ jobs:
             $audit='scenario/tools/DependencyAudit/DependencyAudit.csproj'
             Invoke-PrivateDotnet 'Dependency audit tool compilation' @('build',$audit,'-c','Release')
             function Invoke-DependencyAudit([string]$mode,[string[]]$parameters) {
-              try {Invoke-PrivateDotnet 'Dependency audit' (@('run','--project',$audit,'--no-build','-c','Release','--',$mode)+$parameters)}
-              catch {
-                $failure=@(Get-Content -LiteralPath $log | Where-Object {$_ -like 'DEPENDENCY AUDIT FAILED:*'} | Select-Object -Last 1)
-                if($failure.Count -eq 1){
-                  $s=[string]$failure[0];$code='other'
-                  if($s -match 'Private or test publication artifact:'){$code='payload'}
-                  elseif($s -match 'Obsolete separate MigrationWorker subtree|Missing shared-root application or worker entry|Missing production apphost'){$code='layout'}
-                  elseif($s -match 'shared application/worker runtime library identities|Shared app/worker runtime targets disagree|Worker deps target must contain'){$code='shared-identity'}
-                  elseif($s -match 'resolved project closure'){$code='project-closure'}
-                  elseif($s -match 'resolved direct packages'){$code='direct-package'}
-                  elseif($s -match 'NAudio|Speech audio package'){$code='audio-pin'}
-                  elseif($s -match 'Required dependency evidence object|Dependency lacks identity|Multiple resolved versions|Dependency type disagreement|Dependency type absent'){$code='graph-evidence'}
-                  elseif($s -match 'Unknown project dependency|Unknown project path|Unregistered project'){$code='project-identity'}
-                  elseif($s -match 'Installer dependency leak|foreign optional engine dependency|acquired .*dependency|portable contract acquired'){$code='boundary'}
-                  elseif($s -match 'Expected a managed assembly|Requested assembly|non-framework assembly reference|undeclared application assembly reference'){$code='assembly'}
-                  elseif($s -match 'Unexpected production runtime target'){$code='runtime-target'}
-                  elseif($s -match 'Linked publication'){$code='linked-file'}
-                  elseif($s -match 'Could not find|FileNotFound|DirectoryNotFound'){$code='missing-file'}
-                  $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($s)))
-                  Write-Host ("DEPENDENCY_DIAGNOSTIC category="+$code+" hash="+$digest)
-                  if($s -match 'duplicates=(\d+)\.') {Write-Host ('DEPENDENCY_DUPLICATES count='+$Matches[1])}
-                  if($s -match 'unexpected \[(.*?)\], missing \[(.*?)\]'){
-                    $un=$Matches[1];$mi=$Matches[2]
-                    foreach($kind in @('unexpected','missing')){
-                      $values=if($kind -eq 'unexpected'){$un}else{$mi}
-                      foreach($value in ($values -split ', ' | Where-Object {$_})){
-                        $h=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($value)))
-                        Write-Host ("DEPENDENCY_ID kind="+$kind+" hash="+$h)
-                      }
-                    }
-                  }
-                }
-                throw 'Dependency check failed (private diagnostics withheld).'
-              }
+              Invoke-PrivateDotnet 'Dependency audit' (@('run','--project',$audit,'--no-build','-c','Release','--',$mode)+$parameters)
               $proof=@(Get-Content -LiteralPath $log | Where-Object {
                 $_ -match '^PASS: (?:116 dependency guard controls \(synthetic controls, not a restore/publication\)\.|69 evaluated project/configuration combinations\. No transitive package resolution claimed by this mode\.|[A-Za-z.]+ restored asset evidence: \d+ target graph\(s\), \d+ direct package request\(s\) \(only the present targets\)\.|[A-Za-z.]+ direct assembly metadata references: \d+ \(no assembly load\)\.|(?:app|worker|installer) publication dependency and clean artifact inventory \(\d+ files\)\.)$'
               })
@@ -221,7 +188,14 @@ jobs:
             $packages=Join-Path $root 'packages'
             $stage='package'
             try {
-              if(Test-Path 'scenario/src/ScenarioForge.Launcher/Artwork'){throw 'Expected clean source artwork input.'}
+              # Prior detached Installer proof imported verified artwork into this checkout.
+              # Remove only that generated, untracked folder before the production script imports it anew.
+              $generated=Join-Path $repo 'src/ScenarioForge.Launcher/Artwork'
+              if(Test-Path -LiteralPath $generated){
+                $tracked=@(git -C $repo ls-files -- 'src/ScenarioForge.Launcher/Artwork')
+                if($LASTEXITCODE -ne 0 -or $tracked.Count -ne 0){throw 'Unexpected tracked Installer artwork.'}
+                Remove-Item -LiteralPath $generated -Recurse -Force
+              }
               $buildFailed=$false
               try {
                 & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $packages -SourceRevision $env:SCENARIO_SHA -ChecksumChannel -ChecksumRehearsal *> $log
@@ -229,18 +203,18 @@ jobs:
                 $buildFailed=$true
                 $failureLine=$_.InvocationInfo.ScriptLineNumber
                 $failureScript=[IO.Path]::GetFileName($_.InvocationInfo.ScriptName)
-                if($failureScript -in @('Build-NativeRelease.ps1','Import-LauncherArtwork.ps1','Verify-ArtworkRuntimeBundle.ps1','Stage-SealedBackupTool.ps1','Stage-CloudRegistrations.ps1')) {
+                if($failureScript -in @('Build-NativeRelease.ps1','Import-LauncherArtwork.ps1','Verify-ArtworkRuntimeBundle.ps1','Stage-SealedBackupTool.ps1','Stage-CloudRegistrations.ps1')){
                   Write-Host ("PACKAGE_DIAGNOSTIC script="+$failureScript+" line="+$failureLine)
                 }else{Write-Host ("PACKAGE_DIAGNOSTIC callerLine="+$failureLine)}
               }
               foreach($line in (Get-Content -LiteralPath $log)){
                 if($line -match '^\{"shared_count": \d+, "shared_expanded_bytes": \d+, "worker_entry_bytes": \d+, "worker_entry_count": 4\}$' -or
                    $line -match '^Build diagnostics: [A-Z0-9, ]*$' -or
-                   $line -in @('PASS: approved artwork runtime input and notice hashes.','PASS: Native localization and mutation checks','PASS: Embedded language catalog and release note checks','PASS: 77 exact artwork files imported into the local source checkout. No commit or push performed.','PASS: Production native app','PASS: Production migration worker','PASS: Production Installer','PASS: archived sealed backup helper, license and app registration hashes.','PASS: archived generator runtime and data notice hashes.','PASS: independently published app and worker artwork runtime bytes.','PASS: exact shared runtime consolidation, both independent production entry probes.','PASS: all three production non-mutating entry probes.','PASS: archived artwork runtime and notice hashes.','PASS: exact production package inventory and unsigned release payload prepared.')){Write-Host $line}
+                   $line -in @('PASS: Production native app','PASS: Production migration worker','PASS: independently published app and worker artwork runtime bytes.','PASS: exact shared runtime consolidation, both independent production entry probes.','PASS: all three production non-mutating entry probes.','PASS: archived artwork runtime and notice hashes.','PASS: exact production package inventory and unsigned release payload prepared.')){Write-Host $line}
               }
               if($buildFailed){throw 'Detached checksum rehearsal package preparation failed.'}
-              $appZip=Join-Path $packages 'ScenarioForge-Native-0.8.31-win-x64.zip'
-              $installerZip=Join-Path $packages 'ScenarioForge-Installer-0.8.31-win-x64.zip'
+              $appZip=Join-Path $packages 'ScenarioForge-Native-0.8.32-win-x64.zip'
+              $installerZip=Join-Path $packages 'ScenarioForge-Installer-0.8.32-win-x64.zip'
               $app=Join-Path $root 'published-app'
               $bootstrap=Join-Path $root 'bootstrap'
               [IO.Compression.ZipFile]::ExtractToDirectory($appZip,$app)
@@ -256,21 +230,69 @@ jobs:
                 $assets=Join-Path $repo ('src/'+$projectId+'/obj/project.assets.json')
                 Invoke-DependencyAudit '--assets' @($repo,$assets)
               }
-              $boundaryFailure=$false
-              foreach($role in @('app','worker','installer')){
-                $folder=if($role -eq 'installer'){$bootstrap}else{$app}
-                try {Invoke-DependencyAudit '--publish' @($role,$folder)}
-                catch{$boundaryFailure=$true;Write-Host ("DEPENDENCY_REJECT role="+$role)}
-              }
+              foreach($role in @('app','worker')){Invoke-DependencyAudit '--publish' @($role,$app)}
+              Invoke-DependencyAudit '--publish' @('installer',$bootstrap)
               foreach($projectId in @('ScenarioForge.Core','ForgeMaps.Core','ForgeGenerators.Core','ScenarioForge.Media','ScenarioForge.Media.Windows','ScenarioForge.CloudIntegration','ScenarioForge.GeneratorIntegration','ScenarioForge.Analysis.Engines','ScenarioForge.Translation.Windows','ScenarioForge.Speech.Windows')){
-                try {Invoke-DependencyAudit '--assembly' @($projectId,(Join-Path $app ($projectId+'.dll')))}
-                catch{$boundaryFailure=$true;Write-Host 'DEPENDENCY_REJECT role=assembly'}
+                Invoke-DependencyAudit '--assembly' @($projectId,(Join-Path $app ($projectId+'.dll')))
               }
               Remove-Item -LiteralPath $app -Recurse -Force
-              if($boundaryFailure){throw 'Independent dependency checks rejected the package.'}
-              Write-Host 'PASS: exact production dependency graphs, all publication and PE audits; no publication.'
-              # Real WPF migration was already completed with the identical product source
-              # at run 52322941297; this revision only changes the standalone audit tool.
+              $stage='previous'
+              Copy-Item -LiteralPath (Join-Path $packages 'release-payload.json') -Destination (Join-Path $packages 'release.checksums.json')
+              $previous=Join-Path $root 'previous'
+              New-Item -ItemType Directory -Path $previous | Out-Null
+              function Get-RehearsalInput([string]$uri,[string]$dest,[string]$sha) {
+                Invoke-WebRequest -Uri $uri -OutFile $dest
+                if((Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha){throw 'Immutable rehearsal input differs.'}
+              }
+              $url='https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.31/'
+              Get-RehearsalInput ($url+'native-latest.checksums.json') (Join-Path $previous 'release.checksums.json') '476993fc4e5bb1bd2e3d9f00410fb5f24fd69660b5f1e8889c99945aff1120e8'
+              Get-RehearsalInput ($url+'ScenarioForge-Native-0.8.31-win-x64.zip') (Join-Path $previous 'ScenarioForge-Native-0.8.31-win-x64.zip') '62e3737274793c8cea895a6d19eccf90c414598e0474cc056d0fb8c2433dfbf8'
+              Get-RehearsalInput ($url+'ScenarioForge-Installer-0.8.31-win-x64.zip') (Join-Path $previous 'ScenarioForge-Installer-0.8.31-win-x64.zip') '95ca8979492b777e8d712915ecf1ce495e0b547c4b7ef74931bb1c4f7c9f289a'
+              if((Test-Path (Join-Path $env:LOCALAPPDATA 'ScenarioForge')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs/ScenarioForge'))){throw 'Unexpected existing fixture profile or installation.'}
+              $stage='legacy'
+              $legacy=Join-Path $root 'legacy-setup.exe'
+              Get-RehearsalInput 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/v0.7.24/ScenarioForge-Setup-0.7.24.exe' $legacy '20ae03b5471b358ec13ac8dc3d2766904239aee9a94ea881c9c85378f50c5559'
+              $legacyProcess=Start-Process -FilePath $legacy -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+              if($legacyProcess.ExitCode -ne 0){throw 'Real WPF fixture installation failed.'}
+              Write-Host 'PASS: actual published WPF installed before shared-runtime rehearsal.'
+              $stage='migration'
+              $env:SF_CI_REHEARSAL_ROOT=$root
+              $env:SF_CI_REHEARSAL_VERSION='0.8.32'
+              $env:SF_CI_REHEARSAL_PREVIOUS_VERSION='0.8.31'
+              $env:SF_CI_REHEARSAL_EXPECT_SHARED_WORKER='1'
+              $report=Join-Path $root 'result.txt'
+              $proc=$null
+              $clock=[Diagnostics.Stopwatch]::StartNew()
+              $started=0;$exited=0;$exit=-9999;$processFailure=$false
+              try{
+                $proc=Start-Process -FilePath (Join-Path $bootstrap 'ScenarioForge.Launcher.exe') -ArgumentList '--ci-migration-bootstrap' -WorkingDirectory $bootstrap -PassThru
+                $started=1
+                if($proc.WaitForExit(660000)){
+                  $exited=1
+                  $proc.Refresh()
+                  $exit=$proc.ExitCode
+                }else{
+                  $processFailure=$true
+                  try{$proc.Kill($true)}catch{}
+                }
+              }catch{
+                $processFailure=$true
+                Write-Host ("MIGRATION_PROCESS_ERROR hresult="+$_.Exception.HResult+" line="+$_.InvocationInfo.ScriptLineNumber)
+              }finally{
+                if($null -ne $proc){$proc.Dispose()}
+              }
+              $exists=Test-Path -LiteralPath $report -PathType Leaf
+              $bytes=if($exists){(Get-Item -LiteralPath $report).Length}else{0}
+              Write-Host ("MIGRATION_PROCESS started=$started elapsedMs="+$clock.ElapsedMilliseconds+" exited=$exited exit=$exit reportExists="+[int]$exists+" reportBytes=$bytes")
+              $lines=@()
+              if($exists){try{$lines=@(Get-Content -LiteralPath $report)}catch{Write-Host 'MIGRATION_REPORT_READ_FAILED';$processFailure=$true}}
+              Write-Host ("MIGRATION_REPORT lines="+$lines.Count)
+              $required=@('PASS: valid WPF Tiptap envelope and semantic fixture preflight.','PASS: previous published binaries and interrupted profile prepared.','PASS: previous interrupted profile and binaries preserved before successful restart.','PASS: production-equivalent bootstrap and installed launcher handoff.','PASS: migrated native revision text and formatting verified.','PASS: real verified shared worker migration and flat runtime installation.','PASS: production worker, signed installation, Windows registration, catalog and restore.','PASS: real native production application window opened.')
+              foreach($line in ($lines | Select-Object -Unique)){
+                if($line -in $required -or $line -match '^SF-REHEARSAL (phase [A-Za-z]+|failure [BI][0-9]{2} [A-Za-z]+ 0x[0-9A-F]{8}|diagnostic [WLF][0-9]{2}|outcome [A-Za-z]+|conversion [A-Za-z]+ [0-9]+/[0-9]+|controller [A-Za-z]+ [A-Za-z]+ [A-Za-z]+ 0x[0-9A-F]{8})$'){Write-Host $line}
+              }
+              if($processFailure -or $exit -ne 0 -or @($required | Where-Object {$_ -notin $lines}).Count -ne 0){throw 'Actual checksum migration rehearsal failed.'}
+              Write-Host 'PASS: complete hosted checksum migration and previous interruption recovery; no publication.'
             }catch{Write-Host ('Rehearsal stage: '+$stage);throw 'Detached dependency package qualification failed; private diagnostics withheld.'}
             finally{
               foreach($name in @('SF_CI_REHEARSAL_ROOT','SF_CI_REHEARSAL_VERSION','SF_CI_REHEARSAL_PREVIOUS_VERSION','SF_CI_REHEARSAL_EXPECT_SHARED_WORKER')){Remove-Item ('Env:'+$name) -ErrorAction SilentlyContinue}
