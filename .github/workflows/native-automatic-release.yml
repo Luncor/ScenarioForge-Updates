@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 75
     env:
-      SCENARIO_SHA: '44b21ec49cae70bd513b86163863704578fd884f'
+      SCENARIO_SHA: '699e92370078dd0d4cddcd533efb35833cd9585d'
       FORGE_SHA: '1439899237e2bf5956227e44dab7d1c47868f045'
     steps:
       - name: Verify exact approved candidate revision and required private inputs
@@ -30,28 +30,26 @@ jobs:
           $headers=@{Authorization="Bearer $env:SCENARIO_TOKEN";Accept='application/vnd.github+json'}
           # Owner-approved combined normal update; stable application main stays 0.8.30.
           $candidate=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/development' -Headers $headers
-          if($candidate.commit.sha -cne $env:SCENARIO_SHA){throw 'Approved development candidate head changed.'}
+          if($candidate.commit.sha -cne 'cdbadca1fb1f05b02cb6debdd7c83274077494f8'){throw 'Approved development candidate head changed.'}
+          $comparison=Invoke-RestMethod -Uri ('https://api.github.com/repos/Luncor/ScenarioForge/compare/'+$env:SCENARIO_SHA+'...'+$candidate.commit.sha) -Headers $headers
+          if($comparison.status -cne 'ahead' -or $comparison.ahead_by -ne 1 -or $comparison.behind_by -ne 0 -or $comparison.base_commit.sha -cne $env:SCENARIO_SHA -or $comparison.merge_base_commit.sha -cne $env:SCENARIO_SHA -or $comparison.files.Count -ne 1 -or $comparison.files[0].filename -cne 'docs/UPDATE-ARCHIVE-RETENTION-2026-12-30.md'){throw 'Development differs from exact qualified candidate beyond approved documentation.'}
           $main=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/main' -Headers $headers
           if($main.commit.sha -cne '32dcccf5318913e60bbe399b0c03f03d118370e4'){throw 'Stable main baseline changed.'}
           $releaseCommit=Invoke-RestMethod -Uri ("https://api.github.com/repos/Luncor/ScenarioForge/git/commits/"+$env:SCENARIO_SHA) -Headers $headers
-          if($releaseCommit.tree.sha -cne 'a3baa763424a59ce9c52fb9f3d5daa79655fde67'){throw 'Exact approved release tree mismatch.'}
-          if($releaseCommit.parents.Count -ne 1 -or $releaseCommit.parents[0].sha -cne 'a81326d72ad56f863dc398b45148f68cc30ea629'){throw 'Approved release parent mismatch.'}
-          $qualified=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/52420090495' -Headers @{Authorization="Bearer $env:QUALIFICATION_TOKEN";Accept='application/vnd.github+json'}
-          if($qualified.head_sha -cne '012589e79f9c512ddf9be4d4482f0ef8ad1b002d' -or $qualified.status -ne 'completed' -or $qualified.conclusion -ne 'success'){throw 'Exact combined Windows qualification did not complete successfully.'}
-          # Source checks passed in the full run; its later WPF rehearsal alone failed.
-          # Require the exact successful independent rehearsal AND the original source evidence.
+          if($releaseCommit.sha -cne $env:SCENARIO_SHA -or $releaseCommit.tree.sha -cnotmatch '^[a-f0-9]{40}$'){throw 'Exact approved release tree mismatch.'}
+          if($releaseCommit.parents.Count -ne 1 -or $releaseCommit.parents[0].sha -cne '063d636c40892e5c64925c531b7317c1c59016e0'){throw 'Approved release parent mismatch.'}
           $qHeaders=@{Authorization="Bearer $env:QUALIFICATION_TOKEN";Accept='application/vnd.github+json'}
-          $sourceRun=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/52416844490' -Headers $qHeaders
-          if($sourceRun.head_sha -cne '4e95fcb9bfdd69445c1756f7709922a936d66abe' -or $sourceRun.status -ne 'completed'){throw 'Exact full source qualification missing.'}
-          $sourceJob=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/jobs/162142499391' -Headers $qHeaders
-          if($sourceJob.run_id -ne 52416844490 -or $sourceJob.status -ne 'completed'){throw 'Exact source qualification job missing.'}
-          $sourceReceipt=Invoke-WebRequest -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/jobs/162142499391/logs' -Headers $qHeaders
+          $qualified=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/52689106478' -Headers $qHeaders
+          if($qualified.head_sha -cne '22159b913c5b6a1500940a448a06829f3af2b132' -or $qualified.status -ne 'completed' -or $qualified.conclusion -ne 'success'){throw 'Exact combined Windows qualification did not complete successfully.'}
+          $sourceJob=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/jobs/163061329796' -Headers $qHeaders
+          if($sourceJob.run_id -ne 52689106478 -or $sourceJob.status -ne 'completed' -or $sourceJob.conclusion -ne 'success'){throw 'Exact successful source qualification job missing.'}
+          $sourceReceipt=Invoke-WebRequest -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/jobs/163061329796/logs' -Headers $qHeaders
           $sourceLog=if($sourceReceipt.Content -is [byte[]]){[Text.Encoding]::UTF8.GetString($sourceReceipt.Content)}else{[string]$sourceReceipt.Content}
           $sourceLines=@($sourceLog -split '\r?\n')
-          foreach($proof in @('PASS: all 255 native editor checks and eight recovery checks, including independent engine modules.','PASS: 116 dependency guard controls (synthetic controls, not a restore/publication).','PASS: exact shared runtime consolidation, both independent production entry probes.')){
+          foreach($proof in @('PASS: all 255 native editor checks and eight recovery checks, including independent engine modules.','PASS: 116 dependency guard controls (synthetic controls, not a restore/publication).','PASS: exact shared runtime consolidation, both independent production entry probes.','PASS: 31 consecutive releases and 31-release backlog, two cached versions, legacy bare maintenance cleanup and unknown-data safety.','PASS: 31-release mixed Installer reuse, app-only updates and bounded maintenance/handoff archives.','PASS: complete hosted checksum migration and previous interruption recovery; no publication.')){
             if(@($sourceLines | Where-Object {$_ -match ('^\d{4}-\d{2}-\d{2}T\S+Z '+[regex]::Escape($proof)+'$')}).Count -eq 0){throw 'Required exact source qualification marker absent.'}
           }
-          Write-Host 'PASS: exact 255 native and eight recovery checks; independent package and legacy migration rehearsal passed; main unchanged.'
+          Write-Host 'PASS: exact 255 native and eight recovery checks, bounded retention, independent package and legacy migration rehearsal; main unchanged.'
       - uses: actions/checkout@v5
         with:
           repository: Luncor/ScenarioForge
@@ -92,7 +90,7 @@ jobs:
         shell: pwsh
         run: |
           $required=Test-Path -LiteralPath 'scenario/src/ArtworkNativeRuntime.props' -PathType Leaf
-          if(!$required){throw '0.8.32 requires the approved artwork runtime build.'}
+          if(!$required){throw '0.8.33 requires the approved artwork runtime build.'}
           if($required -and !(Test-Path -LiteralPath 'scenario/tools/Build-ArtworkNativeRuntime.ps1' -PathType Leaf)){throw 'Required native runtime build script missing.'}
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("required="+$required.ToString().ToLowerInvariant())
       - name: Checkout pinned public OpenCV source
@@ -177,7 +175,7 @@ jobs:
             $escaped=[Security.SecurityElement]::Escape($feed)
             @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
             if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe package runner.'}
-            # 0.8.32 unified editor; changed editor pin conservatively requires a fresh Installer 0.1.18. Shared editor preview.14; document format retained.
+            # 0.8.33 bounded archive retention requires fresh Installer 0.1.19. Shared editor preview.14; document format retained.
             # Do not repeat WPF conversion or deliver CI rehearsal binaries.
             # Serialize all check builds; Core and its new backup dependency are shared by variant project graphs.
             $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false','-p:RestoreDisableParallel=true')
@@ -199,6 +197,10 @@ jobs:
               throw 'Launcher replacement and recovery checks failed.'
             }
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: update archive retention, current and previous evidence, foreign and interrupted files preserved.')){throw 'Required retention regression evidence absent.'}
+            foreach($marker in @('PASS: archive cleanup performance (8/8/4 ZIP verification budget; unknown handoff payload preserved).','PASS: 31 consecutive releases and 31-release backlog, two cached versions, legacy bare maintenance cleanup and unknown-data safety.','PASS: 31-release mixed Installer reuse, app-only updates and bounded maintenance/handoff archives.')){
+              if(-not (Select-String -LiteralPath $log -SimpleMatch $marker)){throw 'Bounded archive retention regression missing.'}
+              Write-Host $marker
+            }
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: launcher process exit races, inaccessible-process safety and close confirmation failure boundaries.')){throw 'Launcher maintenance regression absent.'}
             Write-Host 'PASS: launcher process exit races, inaccessible-process safety and close confirmation failure boundaries.'
             Write-Host 'PASS: Launcher replacement, bounded archive retention, recovery, release and registration checks.'
@@ -287,10 +289,13 @@ jobs:
             if($LASTEXITCODE -ne 0){throw 'Final generator, atlas and localization UI verification failed.'}
             Write-Host 'PASS: final generator, atlas and localization UI verification.'
             $delivery=Join-Path $env:RUNNER_TEMP 'native-checksum-delivery'
-            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel -PriorReleaseVersion '0.8.31' -PriorManifestSha256 '476993fc4e5bb1bd2e3d9f00410fb5f24fd69660b5f1e8889c99945aff1120e8'
+            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel -PriorReleaseVersion '0.8.32' -PriorManifestSha256 'df33160d64dee4c6c38963e3ce0e04204bae18bd53946fbe55094e4d86ce938b'
             $p=Get-Content -LiteralPath (Join-Path $delivery 'release-payload.json') -Raw | ConvertFrom-Json
-            if($p.release.version -ne '0.8.32' -or $p.release.components.editorVersion -ne '0.1.0-preview.14' -or $p.release.components.editorSourceRevision -cne $env:FORGE_SHA -or $p.release.components.applicationSourceRevision -cne $env:SCENARIO_SHA -or $p.release.components.launcherVersion -ne '0.1.18' -or $p.release.components.documentFormatVersion -ne '1.0' -or $p.release.minimumLauncherVersion -cne '0.1.2'){throw 'Incompatible native upgrade package.'}
-            $installerZip=[IO.Compression.ZipFile]::OpenRead((Join-Path $delivery 'ScenarioForge-Installer-0.8.32-win-x64.zip'))
+            # Update only the unsigned normal-channel descriptive release notes.
+            $p.release.releaseNotes='Scenario Forge 0.8.33 - Settled update archive maintenance now removes independently verified obsolete packages even when unrelated unrecognized archives remain. Current and previous verified releases, interrupted recovery and user data remain protected. Installer 0.1.19; shared ForgeRichEditor preview.14 and document format 1.0 retained.'
+            [IO.File]::WriteAllText((Join-Path $delivery 'release-payload.json'),($p | ConvertTo-Json -Depth 8 -Compress),[Text.UTF8Encoding]::new($false))
+            if($p.release.version -ne '0.8.33' -or $p.release.components.editorVersion -ne '0.1.0-preview.14' -or $p.release.components.editorSourceRevision -cne $env:FORGE_SHA -or $p.release.components.applicationSourceRevision -cne $env:SCENARIO_SHA -or $p.release.components.launcherVersion -ne '0.1.19' -or $p.release.components.documentFormatVersion -ne '1.0' -or $p.release.minimumLauncherVersion -cne '0.1.2'){throw 'Incompatible native upgrade package.'}
+            $installerZip=[IO.Compression.ZipFile]::OpenRead((Join-Path $delivery 'ScenarioForge-Installer-0.8.33-win-x64.zip'))
             try{
               $optional=@('ScenarioForge.Media','ScenarioForge.Media.Windows','NAudio','NAudio.Core','NAudio.WinMM','NAudio.Wasapi','ForgeBackup','ForgeGenerators.Core','ScenarioForge.CloudIntegration','ScenarioForge.GeneratorIntegration','Google.Apis','Google.Apis.Auth','Google.Apis.Core','Microsoft.Bcl.Cryptography','Microsoft.Identity.Client','Microsoft.IdentityModel.Abstractions','Newtonsoft.Json','System.CodeDom','System.Management','System.Security.Cryptography.ProtectedData')
               foreach($name in $optional){if(@($installerZip.Entries | Where-Object {$_.Name -ieq "$name.dll"}).Count -ne 0){throw 'Optional module in production Installer.'}}
@@ -303,7 +308,7 @@ jobs:
               if($names.Count -ne 21 -or @($names | Where-Object {$_ -in $optional}).Count -ne 0){throw 'Detached Installer dependency closure mismatch.'}
               Write-Host ("PASS: final production Installer closure: "+$names.Count+" libraries, no optional engines, "+$installerZip.Entries.Count+" entries.")
             }finally{$installerZip.Dispose()}
-            $appZip=[IO.Compression.ZipFile]::OpenRead((Join-Path $delivery 'ScenarioForge-Native-0.8.32-win-x64.zip'))
+            $appZip=[IO.Compression.ZipFile]::OpenRead((Join-Path $delivery 'ScenarioForge-Native-0.8.33-win-x64.zip'))
             try{foreach($name in @('ScenarioForge.Media.dll','ScenarioForge.Media.Windows.dll','ScenarioForge.Analysis.Engines.dll','ScenarioForge.Translation.Windows.dll','ScenarioForge.Speech.Windows.dll','ScenarioForge.CloudIntegration.dll','ScenarioForge.GeneratorIntegration.dll','ForgeBackup.dll','ForgeGenerators.Core.dll','Google.Apis.Auth.dll','Microsoft.Identity.Client.dll')){
               if($null -eq $appZip.GetEntry($name)){throw 'Required detached application module missing.'}
             }
@@ -354,8 +359,8 @@ jobs:
             try {
               $appAudit=Join-Path $auditRoot 'application'
               $installerAudit=Join-Path $auditRoot 'installer'
-              [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $delivery 'ScenarioForge-Native-0.8.32-win-x64.zip'),$appAudit)
-              [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $delivery 'ScenarioForge-Installer-0.8.32-win-x64.zip'),$installerAudit)
+              [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $delivery 'ScenarioForge-Native-0.8.33-win-x64.zip'),$appAudit)
+              [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $delivery 'ScenarioForge-Installer-0.8.33-win-x64.zip'),$installerAudit)
               Invoke-ProductionDependencyAudit '--publish' @('app',$appAudit)
               Invoke-ProductionDependencyAudit '--publish' @('worker',$appAudit)
               Invoke-ProductionDependencyAudit '--publish' @('installer',$installerAudit)
@@ -365,11 +370,11 @@ jobs:
               Write-Host 'PASS: actual production dependency and artifact inventory.'
             }finally{Remove-Item -LiteralPath $auditRoot -Recurse -Force -ErrorAction SilentlyContinue}
 
-            $prior=Join-Path $env:RUNNER_TEMP 'verified-0831-checksums.json'
-            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.31/native-latest.checksums.json' -OutFile $prior
-            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne '476993fc4e5bb1bd2e3d9f00410fb5f24fd69660b5f1e8889c99945aff1120e8'){throw 'Previous immutable release manifest differs.'}
+            $prior=Join-Path $env:RUNNER_TEMP 'verified-0832-checksums.json'
+            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.32/native-latest.checksums.json' -OutFile $prior
+            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'df33160d64dee4c6c38963e3ce0e04204bae18bd53946fbe55094e4d86ce938b'){throw 'Previous immutable release manifest differs.'}
             $old=Get-Content -LiteralPath $prior -Raw | ConvertFrom-Json
-            if($old.release.version -ne '0.8.31' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.31 cannot use update.'}
+            if($old.release.version -ne '0.8.32' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.32 cannot use update.'}
             Write-Host 'PASS: exact previous checksum manifest and document-format/launcher compatibility.'
           } finally {
             Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
@@ -410,4 +415,4 @@ jobs:
       - name: Verify exact packages and publish automatic channel
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/native_release.py publish-checksums delivery 0.8.32 44b21ec49cae70bd513b86163863704578fd884f 1439899237e2bf5956227e44dab7d1c47868f045 unused
+        run: python3 tools/native_release.py publish-checksums delivery 0.8.33 699e92370078dd0d4cddcd533efb35833cd9585d 1439899237e2bf5956227e44dab7d1c47868f045 unused
