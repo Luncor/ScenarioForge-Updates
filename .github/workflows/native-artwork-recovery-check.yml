@@ -591,7 +591,7 @@ jobs:
               $env:SF_CI_REHEARSAL_VERSION='0.8.33'
               $env:SF_CI_REHEARSAL_PREVIOUS_VERSION='0.8.32'
               $env:SF_CI_REHEARSAL_EXPECT_SHARED_WORKER='1'
-              $report=Join-Path $root 'result.txt'
+              $migrationReportPath=Join-Path $root 'result.txt'
               $proc=$null
               $clock=[Diagnostics.Stopwatch]::StartNew()
               $started=0;$exited=0;$exit=-9999;$processFailure=$false
@@ -612,11 +612,11 @@ jobs:
               }finally{
                 if($null -ne $proc){$proc.Dispose()}
               }
-              $exists=Test-Path -LiteralPath $report -PathType Leaf
-              $bytes=if($exists){(Get-Item -LiteralPath $report).Length}else{0}
+              $exists=Test-Path -LiteralPath $migrationReportPath -PathType Leaf
+              $bytes=if($exists){(Get-Item -LiteralPath $migrationReportPath).Length}else{0}
               Write-Host ("MIGRATION_PROCESS started=$started elapsedMs="+$clock.ElapsedMilliseconds+" exited=$exited exit=$exit reportExists="+[int]$exists+" reportBytes=$bytes")
               $lines=@()
-              if($exists){try{$lines=@(Get-Content -LiteralPath $report)}catch{Write-Host 'MIGRATION_REPORT_READ_FAILED';$processFailure=$true}}
+              if($exists){try{$lines=@(Get-Content -LiteralPath $migrationReportPath)}catch{Write-Host 'MIGRATION_REPORT_READ_FAILED';$processFailure=$true}}
               Write-Host ("MIGRATION_REPORT lines="+$lines.Count)
               $required=@('PASS: valid WPF Tiptap envelope and semantic fixture preflight.','PASS: previous published binaries and interrupted profile prepared.','PASS: previous interrupted profile and binaries preserved before successful restart.','PASS: production-equivalent bootstrap and installed launcher handoff.','PASS: migrated native revision text and formatting verified.','PASS: real verified shared worker migration and flat runtime installation.','PASS: production worker, signed installation, Windows registration, catalog and restore.','PASS: real native production application window opened.')
               foreach($line in ($lines | Select-Object -Unique)){
@@ -626,7 +626,7 @@ jobs:
               Write-Host ('MIGRATION_MISSING_MARKERS count='+$missing.Count+' ids='+($missing -join ','))
               if($processFailure -or $exit -ne 0 -or $missing.Count -ne 0){throw 'Actual checksum migration rehearsal failed.'}
               Write-Host 'PASS: complete hosted checksum migration and previous interruption recovery; no publication.'
-            }catch{Write-Host ('Rehearsal stage: '+$stage);throw 'Detached dependency package qualification failed; private diagnostics withheld.'}
+            }catch{Write-Host ('Rehearsal stage: '+$stage);Write-Host ('REHEARSAL_ERROR hresult='+$_.Exception.HResult+' line='+$_.InvocationInfo.ScriptLineNumber);throw 'Detached dependency package qualification failed; private diagnostics withheld.'}
             finally{
               foreach($name in @('SF_CI_REHEARSAL_ROOT','SF_CI_REHEARSAL_VERSION','SF_CI_REHEARSAL_PREVIOUS_VERSION','SF_CI_REHEARSAL_EXPECT_SHARED_WORKER')){Remove-Item ('Env:'+$name) -ErrorAction SilentlyContinue}
               Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
