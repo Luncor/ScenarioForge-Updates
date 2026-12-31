@@ -396,6 +396,7 @@ jobs:
   publish:
     # Candidate runs are intentionally non-publishing. Explicit approved
     # release requests only; no release based on a green editor test alone.
+    # 0.8.34 owner approved the normal update; retain the explicit commit marker gate.
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[native-publish-approved]')
     needs: package
     runs-on: ubuntu-latest
