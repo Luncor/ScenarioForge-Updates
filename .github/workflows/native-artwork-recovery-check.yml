@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '274c096bb1d51620c3aa7bf162861073cd38232f'
+      SCENARIO_SHA: '7c2187b946ba15e984187a8bdc2d9e4bbb023260'
       FORGE_SHA: '1439899237e2bf5956227e44dab7d1c47868f045'
     steps:
       - name: Checkout pinned private application revision
@@ -88,7 +88,7 @@ jobs:
               }
               throw 'Localization audit rejected the native source.'
             }
-            $summary=@(Get-Content -LiteralPath $localizationLog | Where-Object {$_ -match '^LOCALIZATION_AUDIT files=\d+ dictionary=\d+ keyReferences=\d+ pairs=\d+ displaySites=\d+ catalog=3714 packs=9 issues=0$'})
+            $summary=@(Get-Content -LiteralPath $localizationLog | Where-Object {$_ -match '^LOCALIZATION_AUDIT files=\d+ dictionary=\d+ keyReferences=\d+ pairs=\d+ displaySites=\d+ catalog=3730 packs=9 issues=0$'})
             if($summary.Count -ne 1 -or -not (Select-String -LiteralPath $localizationLog -SimpleMatch 'PASS: localization rule mutation self-test.')){throw 'Localization evidence incomplete.'}
             Write-Host $summary[0]
             Write-Host 'PASS: localization rule mutation self-test.'
@@ -213,6 +213,8 @@ jobs:
             Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps long trace and automatic region checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: faint dashed boundary separates nearly identical territory') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps region touch-up checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps draft edit session checks')){throw 'Interactive map regression evidence absent.'}
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'SF_FICTIONLAB_UPDATE_PASS')){throw 'Existing-universe FictionLab update evidence absent.'}
+            Write-Host 'PASS: FictionLab existing-universe update, conflict review, backup and atomic recovery.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: cloud staging cleanup preserves original failure, cancellation and private warning categories.')){throw 'Cloud staging cleanup regression evidence absent.'}
             Write-Host 'PASS: cloud staging cleanup preserves original failure, cancellation and private warning categories.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: cloud credential platform boundary and legacy Windows DPAPI compatibility.')){throw 'Windows DPAPI compatibility evidence absent.'}
@@ -544,8 +546,8 @@ jobs:
                    $line -in @('PASS: Production native app','PASS: Production migration worker','PASS: independently published app and worker artwork runtime bytes.','PASS: exact shared runtime consolidation, both independent production entry probes.','PASS: all three production non-mutating entry probes.','PASS: archived artwork runtime and notice hashes.','PASS: exact production package inventory and unsigned release payload prepared.')){Write-Host $line}
               }
               if($buildFailed){throw 'Detached checksum rehearsal package preparation failed.'}
-              $appZip=Join-Path $packages 'ScenarioForge-Native-0.8.34-win-x64.zip'
-              $installerZip=Join-Path $packages 'ScenarioForge-Installer-0.8.34-win-x64.zip'
+              $appZip=Join-Path $packages 'ScenarioForge-Native-0.8.35-win-x64.zip'
+              $installerZip=Join-Path $packages 'ScenarioForge-Installer-0.8.35-win-x64.zip'
               $app=Join-Path $root 'published-app'
               $bootstrap=Join-Path $root 'bootstrap'
               [IO.Compression.ZipFile]::ExtractToDirectory($appZip,$app)
@@ -575,10 +577,10 @@ jobs:
                 Invoke-WebRequest -Uri $uri -OutFile $dest
                 if((Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha){throw 'Immutable rehearsal input differs.'}
               }
-              $url='https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.33/'
-              Get-RehearsalInput ($url+'native-latest.checksums.json') (Join-Path $previous 'release.checksums.json') 'e35d3422da041588028a6415746f18d29bbd678a45eb2b1bcc826aec413a4f56'
-              Get-RehearsalInput ($url+'ScenarioForge-Native-0.8.33-win-x64.zip') (Join-Path $previous 'ScenarioForge-Native-0.8.33-win-x64.zip') 'fc7a87d0b72e2164d59189f0af98633eb5de50ab38381be39273cdad86911967'
-              Get-RehearsalInput ($url+'ScenarioForge-Installer-0.8.33-win-x64.zip') (Join-Path $previous 'ScenarioForge-Installer-0.8.33-win-x64.zip') '0bd032d5491b9a9714457d31782eb012d5288c1da4e3279c3d7494f3ac1ef71f'
+              $url='https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.34/'
+              Get-RehearsalInput ($url+'native-latest.checksums.json') (Join-Path $previous 'release.checksums.json') '0bff5c608acee76b087bb78b40be9ff4a8f38b3469e39d1f7743198cd08d2d95'
+              Get-RehearsalInput ($url+'ScenarioForge-Native-0.8.34-win-x64.zip') (Join-Path $previous 'ScenarioForge-Native-0.8.34-win-x64.zip') '086a5bdf50883cd43b70eb94c6e83bc5f10271620b1f9c328fe19876a235dd6a'
+              Get-RehearsalInput ($url+'ScenarioForge-Installer-0.8.34-win-x64.zip') (Join-Path $previous 'ScenarioForge-Installer-0.8.34-win-x64.zip') '917df95d6dedb2f25a788878e40bd9863c4e1a32ed165e50f553f3ac2f29dcf9'
               if((Test-Path (Join-Path $env:LOCALAPPDATA 'ScenarioForge')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs/ScenarioForge'))){throw 'Unexpected existing fixture profile or installation.'}
               $stage='legacy'
               $legacy=Join-Path $root 'legacy-setup.exe'
@@ -588,8 +590,8 @@ jobs:
               Write-Host 'PASS: actual published WPF installed before shared-runtime rehearsal.'
               $stage='migration'
               $env:SF_CI_REHEARSAL_ROOT=$root
-              $env:SF_CI_REHEARSAL_VERSION='0.8.34'
-              $env:SF_CI_REHEARSAL_PREVIOUS_VERSION='0.8.33'
+              $env:SF_CI_REHEARSAL_VERSION='0.8.35'
+              $env:SF_CI_REHEARSAL_PREVIOUS_VERSION='0.8.34'
               $env:SF_CI_REHEARSAL_EXPECT_SHARED_WORKER='1'
               $migrationReportPath=Join-Path $root 'result.txt'
               $proc=$null
