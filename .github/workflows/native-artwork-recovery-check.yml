@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '85beae7a4026450b110533c77a05d69bba6a0c4c'
+      SCENARIO_SHA: '874d7c61f1047aa717305ec4fd4d774c25f1e26f'
       FORGE_SHA: '1439899237e2bf5956227e44dab7d1c47868f045'
     steps:
       - name: Checkout pinned private application revision
@@ -88,7 +88,7 @@ jobs:
               }
               throw 'Localization audit rejected the native source.'
             }
-            $summary=@(Get-Content -LiteralPath $localizationLog | Where-Object {$_ -match '^LOCALIZATION_AUDIT files=\d+ dictionary=1804 keyReferences=\d+ pairs=\d+ displaySites=\d+ catalog=3740 packs=9 issues=0$'})
+            $summary=@(Get-Content -LiteralPath $localizationLog | Where-Object {$_ -match '^LOCALIZATION_AUDIT files=\d+ dictionary=1815 keyReferences=\d+ pairs=\d+ displaySites=\d+ catalog=3751 packs=9 issues=0$'})
             if($summary.Count -ne 1 -or -not (Select-String -LiteralPath $localizationLog -SimpleMatch 'PASS: localization rule mutation self-test.')){throw 'Localization evidence incomplete.'}
             Write-Host $summary[0]
             Write-Host 'PASS: localization rule mutation self-test.'
@@ -221,6 +221,8 @@ jobs:
             Write-Host 'PASS: FictionLab false-only empty section compatibility and source-preserving reviewed update.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'SF_CHRONICLE_LINK_PASS')){throw 'Shared timeline association regression evidence absent.'}
             Write-Host 'PASS: shared timeline event identity, linked histories, independent ordering and recovery.'
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS Slavic literal names, gender-appropriate surnames, optional patronymics and profile persistence')){throw 'Slavic generator regression evidence absent.'}
+            Write-Host 'PASS: Slavic literal name and gender-appropriate surname membership, optional patronymics, and profile roundtrip.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: cloud staging cleanup preserves original failure, cancellation and private warning categories.')){throw 'Cloud staging cleanup regression evidence absent.'}
             Write-Host 'PASS: cloud staging cleanup preserves original failure, cancellation and private warning categories.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: cloud credential platform boundary and legacy Windows DPAPI compatibility.')){throw 'Windows DPAPI compatibility evidence absent.'}
@@ -449,7 +451,7 @@ jobs:
             $total=$allResults.Count
             Write-Host ("Editor suite total="+$total+" passed="+$passed.Count+" nonpassing="+($total-$passed.Count))
             Write-Host ("Recovery UI/session checks passed="+$recovery.Count)
-            if($failureCount -ne 0 -or $total -ne 257 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
+            if($failureCount -ne 0 -or $total -ne 258 -or $passed.Count -ne $total -or $recovery.Count -ne 8){throw 'Full native editor qualification unsuccessful (private diagnostics withheld).'}
             $generator=@($passed | Where-Object { [string]$_.testName -match 'PreviewSelectionDoesNotPersistOrCreateAnything|GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView' })
             if($generator.Count -ne 2){throw 'Generator workspace and card selection qualification missing.'}
             Write-Host 'PASS: category/type, single name, TXT, independent A/B/C blending, real card click clipboard and responsive cards.'
@@ -498,6 +500,8 @@ jobs:
               if(@($passed | Where-Object { [string]$_.testName -match $required }).Count -ne 1){throw 'Relationship graph or shared-history UI regression evidence absent.'}
             }
             Write-Host 'PASS: relationship graph toggle and shared timeline link picker maintain exact navigation and missing associations.'
+            if(@($passed | Where-Object { [string]$_.testName -match 'SlavicGeneratorGenderAndPatronymicSelectionUsesExactPools' }).Count -ne 1){throw 'Slavic generator UI proof absent.'}
+            Write-Host 'PASS: Slavic generator gender and patronymic UI selection uses exact pools.'
             if(@($passed | Where-Object { [string]$_.testName -match 'CommonFluentControlsUseLiveThemeAcrossHoverSelectionAndBusy' }).Count -ne 1){throw 'Global Fluent control material proof absent.'}
             Write-Host 'PASS: common Fluent control materials, true disabled commands, artwork and live palette retained.'
             if(@($passed | Where-Object { [string]$_.testName -match 'PreliminaryGalleryCannotManageFilesAndPromotesToVerifiedAnchor' }).Count -ne 1){throw 'Preliminary gallery view promotion proof absent.'}
@@ -506,7 +510,7 @@ jobs:
             }
             Write-Host 'PASS: four maintenance UI fault boundaries.'
             if(@($passed | Where-Object { [string]$_.testName -match 'NativeHost_UsesIndependentEngineAssembliesAndOneLiveLocale' }).Count -ne 1){throw 'Optional engine boundary proof absent.'}
-            Write-Host 'PASS: all 257 native editor checks and eight recovery checks, including independent engine modules.'
+            Write-Host 'PASS: all 258 native editor checks and eight recovery checks, including independent engine modules.'
             
             # The audit compares the intentionally approved dependency graph; never emit its raw per-file output.
             $audit='scenario/tools/DependencyAudit/DependencyAudit.csproj'
@@ -556,8 +560,8 @@ jobs:
                    $line -in @('PASS: Production native app','PASS: Production migration worker','PASS: independently published app and worker artwork runtime bytes.','PASS: exact shared runtime consolidation, both independent production entry probes.','PASS: all three production non-mutating entry probes.','PASS: archived artwork runtime and notice hashes.','PASS: exact production package inventory and unsigned release payload prepared.')){Write-Host $line}
               }
               if($buildFailed){throw 'Detached checksum rehearsal package preparation failed.'}
-              $appZip=Join-Path $packages 'ScenarioForge-Native-0.8.36-win-x64.zip'
-              $installerZip=Join-Path $packages 'ScenarioForge-Installer-0.8.36-win-x64.zip'
+              $appZip=Join-Path $packages 'ScenarioForge-Native-0.8.37-win-x64.zip'
+              $installerZip=Join-Path $packages 'ScenarioForge-Installer-0.8.37-win-x64.zip'
               $app=Join-Path $root 'published-app'
               $bootstrap=Join-Path $root 'bootstrap'
               [IO.Compression.ZipFile]::ExtractToDirectory($appZip,$app)
@@ -587,10 +591,10 @@ jobs:
                 Invoke-WebRequest -Uri $uri -OutFile $dest
                 if((Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha){throw 'Immutable rehearsal input differs.'}
               }
-              $url='https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.35/'
+              $url='https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.36/'
               Get-RehearsalInput ($url+'native-latest.checksums.json') (Join-Path $previous 'release.checksums.json') '1590bd31283d25ac468ee0406f5fc9c941dd8da0f4bce8f97293f88a5cecabd4'
-              Get-RehearsalInput ($url+'ScenarioForge-Native-0.8.35-win-x64.zip') (Join-Path $previous 'ScenarioForge-Native-0.8.35-win-x64.zip') '4462156d081d1e4897d1e39bf5322dfa44e5cd01c17d6054e38b834444e754f9'
-              Get-RehearsalInput ($url+'ScenarioForge-Installer-0.8.35-win-x64.zip') (Join-Path $previous 'ScenarioForge-Installer-0.8.35-win-x64.zip') '7cbf02cd89f1054c27e9797118a879416d997f3087c87dedbe272fc198334e58'
+              Get-RehearsalInput ($url+'ScenarioForge-Native-0.8.36-win-x64.zip') (Join-Path $previous 'ScenarioForge-Native-0.8.36-win-x64.zip') '112a34c27af032ea4bf530a9076318ebc9bb9041a3b29d4c34e8071cdd930679'
+              Get-RehearsalInput ($url+'ScenarioForge-Installer-0.8.36-win-x64.zip') (Join-Path $previous 'ScenarioForge-Installer-0.8.36-win-x64.zip') '5b42093990d9cf6a614999041b1c5ee6471c79593f6bbdcff0684dfd509fd9b4'
               if((Test-Path (Join-Path $env:LOCALAPPDATA 'ScenarioForge')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs/ScenarioForge'))){throw 'Unexpected existing fixture profile or installation.'}
               $stage='legacy'
               $legacy=Join-Path $root 'legacy-setup.exe'
@@ -600,8 +604,8 @@ jobs:
               Write-Host 'PASS: actual published WPF installed before shared-runtime rehearsal.'
               $stage='migration'
               $env:SF_CI_REHEARSAL_ROOT=$root
-              $env:SF_CI_REHEARSAL_VERSION='0.8.36'
-              $env:SF_CI_REHEARSAL_PREVIOUS_VERSION='0.8.35'
+              $env:SF_CI_REHEARSAL_VERSION='0.8.37'
+              $env:SF_CI_REHEARSAL_PREVIOUS_VERSION='0.8.36'
               $env:SF_CI_REHEARSAL_EXPECT_SHARED_WORKER='1'
               $migrationReportPath=Join-Path $root 'result.txt'
               $proc=$null
