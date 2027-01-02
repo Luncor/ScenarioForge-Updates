@@ -238,7 +238,7 @@ jobs:
             if($previewPerf.Count -ne 1 -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: Gallery preview unverified rows=6') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS  Gallery fast preview: cannot authorize maintenance') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS  Gallery fast preview: background audit still hashes all 280 MiB and reports unreadable history')){throw 'Preliminary gallery verification evidence absent.'}
             Write-Host $previewPerf[0]
             Write-Host 'PASS: preliminary gallery is read-only and full audit remains mandatory.'
-            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: Slavic literal name and gender-appropriate surname membership, optional patronymics, and profile roundtrip.')){throw 'Final Slavic generator evidence absent.'}
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS Slavic literal names, gender-appropriate surnames, optional patronymics and profile persistence')){throw 'Final Slavic generator evidence absent.'}
             Write-Host 'PASS: Slavic literal name and gender-appropriate surname membership, optional patronymics, and profile roundtrip.'
             # Recheck atlas against the production candidate.
             dotnet run --project scenario/tests/ForgeMaps.CoreChecks -c Release *> $log
