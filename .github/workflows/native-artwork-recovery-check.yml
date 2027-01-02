@@ -15,7 +15,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     env:
-      SCENARIO_SHA: '5e0f2e18332410b6e41a83544c4d25eddfc8ba37'
+      SCENARIO_SHA: '84c428ad0e53f9b2c7195fc80e4ea3fc729ad169'
       FORGE_SHA: '1439899237e2bf5956227e44dab7d1c47868f045'
     steps:
       - name: Checkout pinned private application revision
@@ -189,6 +189,10 @@ jobs:
               if(-not (Select-String -LiteralPath $log -SimpleMatch $marker)){throw 'FictionLab duplicate field regression evidence absent.'}
             }
             Write-Host 'PASS: ambiguous duplicate JSON fields rejected before import; optional and original valid bytes preserved.'
+            foreach($marker in @('Independent FictionLab planner preserves identity and explicit empty source values','Independent FictionLab accepted baseline advances only selected fields without mutating input')){
+              if(-not (Select-String -LiteralPath $log -SimpleMatch $marker)){throw 'Independent FictionLab planning regression evidence absent.'}
+            }
+            Write-Host 'PASS: independent FictionLab planner and baseline preserve source identity, reviewed fields and exact input.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: bounded read-only relationship graph preserves exact links, directions and duplicate-node-safe deterministic pages.')){throw 'Relationship graph regression evidence absent.'}
             Write-Host 'PASS: bounded read-only relationship graph preserves exact links, directions and duplicate-node-safe deterministic pages.'
             foreach($marker in @('Atomic staging bytes are flushed to disk before either publication path.','Legacy Introduction image discovery rejects DTD processing.','Asset size reader cancellation is not treated as a zero-byte asset.')){
@@ -520,6 +524,8 @@ jobs:
             }
             Write-Host 'PASS: four maintenance UI fault boundaries.'
             if(@($passed | Where-Object { [string]$_.testName -match 'NativeHost_UsesIndependentEngineAssembliesAndOneLiveLocale' }).Count -ne 1){throw 'Optional engine boundary proof absent.'}
+            if(@($passed | Where-Object { [string]$_.testName -match 'FailedLegacyLoadKeepsPreviousDocumentAndSourceBytes' }).Count -ne 1){throw 'Workspace editor lifecycle regression absent.'}
+            Write-Host 'PASS: workspace editor lifecycle, idle save, failed load and quarantine guard.'
             Write-Host 'PASS: all 259 native editor checks and eight recovery checks, including independent engine modules.'
             
             # The audit compares the intentionally approved dependency graph; never emit its raw per-file output.
