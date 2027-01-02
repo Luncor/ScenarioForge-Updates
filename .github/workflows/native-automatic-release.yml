@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 75
     env:
-      SCENARIO_SHA: '85beae7a4026450b110533c77a05d69bba6a0c4c'
+      SCENARIO_SHA: '874d7c61f1047aa717305ec4fd4d774c25f1e26f'
       FORGE_SHA: '1439899237e2bf5956227e44dab7d1c47868f045'
     steps:
       - name: Verify exact approved candidate revision and required private inputs
@@ -34,20 +34,20 @@ jobs:
           $main=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge/branches/main' -Headers $headers
           if($main.commit.sha -cne '32dcccf5318913e60bbe399b0c03f03d118370e4'){throw 'Stable main baseline changed.'}
           $releaseCommit=Invoke-RestMethod -Uri ("https://api.github.com/repos/Luncor/ScenarioForge/git/commits/"+$env:SCENARIO_SHA) -Headers $headers
-          if($releaseCommit.sha -cne $env:SCENARIO_SHA -or $releaseCommit.tree.sha -cne 'b1816ee4977daaf98c8ed0041cdda5d3cddcc26f'){throw 'Exact approved release tree mismatch.'}
-          if($releaseCommit.parents.Count -ne 2 -or $releaseCommit.parents[0].sha -cne 'adac9a0b9643ffe9006812aa110774f68bef7cab' -or $releaseCommit.parents[1].sha -cne '8f1a1f62f4d027afe246b256413088a5a401c6a2'){throw 'Approved release parent mismatch.'}
+          if($releaseCommit.sha -cne $env:SCENARIO_SHA -or $releaseCommit.tree.sha -cne '77fa7e98cfa02a9dc7e3e15df3f8289e083355da'){throw 'Exact approved release tree mismatch.'}
+          if($releaseCommit.parents.Count -ne 2 -or $releaseCommit.parents[0].sha -cne '3219753bde3f158cf12626f68069beaa5cbc682f' -or $releaseCommit.parents[1].sha -cne 'd50e76f8ca8446bb2693242cff56941ee650bef2'){throw 'Approved release parent mismatch.'}
           $qHeaders=@{Authorization="Bearer $env:QUALIFICATION_TOKEN";Accept='application/vnd.github+json'}
-          $qualified=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/53188719637' -Headers $qHeaders
-          if($qualified.head_sha -cne '5476f5998249de1723f4a46bdd64b6f43fe917d9' -or $qualified.status -ne 'completed' -or $qualified.conclusion -ne 'success'){throw 'Exact combined Windows qualification did not complete successfully.'}
-          $sourceJob=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/jobs/164708866578' -Headers $qHeaders
-          if($sourceJob.run_id -ne 53188719637 -or $sourceJob.status -ne 'completed' -or $sourceJob.conclusion -ne 'success'){throw 'Exact successful source qualification job missing.'}
-          $sourceReceipt=Invoke-WebRequest -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/jobs/164708866578/logs' -Headers $qHeaders
+          $qualified=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/runs/53242306537' -Headers $qHeaders
+          if($qualified.head_sha -cne 'e9d01fc8ba2d2233788004ed577f70e915b16ded' -or $qualified.status -ne 'completed' -or $qualified.conclusion -ne 'success'){throw 'Exact combined Windows qualification did not complete successfully.'}
+          $sourceJob=Invoke-RestMethod -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/jobs/164880223046' -Headers $qHeaders
+          if($sourceJob.run_id -ne 53242306537 -or $sourceJob.status -ne 'completed' -or $sourceJob.conclusion -ne 'success'){throw 'Exact successful source qualification job missing.'}
+          $sourceReceipt=Invoke-WebRequest -Uri 'https://api.github.com/repos/Luncor/ScenarioForge-Updates/actions/jobs/164880223046/logs' -Headers $qHeaders
           $sourceLog=if($sourceReceipt.Content -is [byte[]]){[Text.Encoding]::UTF8.GetString($sourceReceipt.Content)}else{[string]$sourceReceipt.Content}
           $sourceLines=@($sourceLog -split '\r?\n')
-          foreach($proof in @('PASS: all 257 native editor checks and eight recovery checks, including independent engine modules.','PASS: 116 dependency guard controls (synthetic controls, not a restore/publication).','PASS: exact shared runtime consolidation, both independent production entry probes.','PASS: 31 consecutive releases and 31-release backlog, two cached versions, legacy bare maintenance cleanup and unknown-data safety.','PASS: 31-release mixed Installer reuse, app-only updates and bounded maintenance/handoff archives.','PASS: complete hosted checksum migration and previous interruption recovery; no publication.','PASS: FictionLab existing-universe update, conflict review, backup and atomic recovery.','PASS: FictionLab false-only empty section compatibility and source-preserving reviewed update.','PASS: bounded read-only relationship graph preserves exact links, directions and duplicate-node-safe deterministic pages.','PASS: shared timeline event identity, linked histories, independent ordering and recovery.','PASS: relationship graph toggle and shared timeline link picker maintain exact navigation and missing associations.')){
+          foreach($proof in @('PASS: all 258 native editor checks and eight recovery checks, including independent engine modules.','PASS: 116 dependency guard controls (synthetic controls, not a restore/publication).','PASS: exact shared runtime consolidation, both independent production entry probes.','PASS: 31 consecutive releases and 31-release backlog, two cached versions, legacy bare maintenance cleanup and unknown-data safety.','PASS: 31-release mixed Installer reuse, app-only updates and bounded maintenance/handoff archives.','PASS: complete hosted checksum migration and previous interruption recovery; no publication.','PASS: FictionLab existing-universe update, conflict review, backup and atomic recovery.','PASS: FictionLab false-only empty section compatibility and source-preserving reviewed update.','PASS: bounded read-only relationship graph preserves exact links, directions and duplicate-node-safe deterministic pages.','PASS: shared timeline event identity, linked histories, independent ordering and recovery.','PASS: relationship graph toggle and shared timeline link picker maintain exact navigation and missing associations.','PASS: Slavic literal name and gender-appropriate surname membership, optional patronymics, and profile roundtrip.','PASS: Slavic generator gender and patronymic UI selection uses exact pools.')){
             if(@($sourceLines | Where-Object {$_ -match ('^\d{4}-\d{2}-\d{2}T\S+Z '+[regex]::Escape($proof)+'$')}).Count -eq 0){throw 'Required exact source qualification marker absent.'}
           }
-          Write-Host 'PASS: exact 257 native and eight recovery checks, bounded retention, independent package and legacy migration rehearsal; main unchanged.'
+          Write-Host 'PASS: exact 258 native and eight recovery checks, bounded retention, independent package and legacy migration rehearsal; main unchanged.'
       - uses: actions/checkout@v5
         with:
           repository: Luncor/ScenarioForge
@@ -88,7 +88,7 @@ jobs:
         shell: pwsh
         run: |
           $required=Test-Path -LiteralPath 'scenario/src/ArtworkNativeRuntime.props' -PathType Leaf
-          if(!$required){throw '0.8.36 requires the approved artwork runtime build.'}
+          if(!$required){throw '0.8.37 requires the approved artwork runtime build.'}
           if($required -and !(Test-Path -LiteralPath 'scenario/tools/Build-ArtworkNativeRuntime.ps1' -PathType Leaf)){throw 'Required native runtime build script missing.'}
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ("required="+$required.ToString().ToLowerInvariant())
       - name: Checkout pinned public OpenCV source
@@ -173,7 +173,7 @@ jobs:
             $escaped=[Security.SecurityElement]::Escape($feed)
             @('<configuration>','<packageSources><clear />',('<add key="forge" value="{0}" />' -f $escaped),'<add key="nuget" value="https://api.nuget.org/v3/index.json" />','</packageSources>','<packageSourceMapping><packageSource key="forge"><package pattern="ForgeRichEditor.*" /></packageSource><packageSource key="nuget"><package pattern="*" /></packageSource></packageSourceMapping>','</configuration>') | Set-Content -LiteralPath $config -Encoding utf8
             if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Unsafe package runner.'}
-            # Qualify fresh Installer 0.1.22 for the relationship graph, shared chronicle and FictionLab field compatibility. Shared editor preview.14; document format retained.
+            # Qualify fresh Installer 0.1.23 for the nine Slavic name collections and optional patronymics. Shared editor preview.14; document format retained.
             # Do not repeat WPF conversion or deliver CI rehearsal binaries.
             # Serialize all check builds; Core and its new backup dependency are shared by variant project graphs.
             $serial=@('--disable-build-servers','-m:1','-p:BuildInParallel=false','-p:UseSharedCompilation=false','-p:RestoreDisableParallel=true')
@@ -238,6 +238,8 @@ jobs:
             if($previewPerf.Count -ne 1 -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: Gallery preview unverified rows=6') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS  Gallery fast preview: cannot authorize maintenance') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS  Gallery fast preview: background audit still hashes all 280 MiB and reports unreadable history')){throw 'Preliminary gallery verification evidence absent.'}
             Write-Host $previewPerf[0]
             Write-Host 'PASS: preliminary gallery is read-only and full audit remains mandatory.'
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: Slavic literal name and gender-appropriate surname membership, optional patronymics, and profile roundtrip.')){throw 'Final Slavic generator evidence absent.'}
+            Write-Host 'PASS: Slavic literal name and gender-appropriate surname membership, optional patronymics, and profile roundtrip.'
             # Recheck atlas against the production candidate.
             dotnet run --project scenario/tests/ForgeMaps.CoreChecks -c Release *> $log
             if($LASTEXITCODE -ne 0 -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: faint dashed boundary separates nearly identical territory') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps region touch-up checks')){throw 'Final atlas Core regression failed.'}
@@ -291,17 +293,17 @@ jobs:
             if($LASTEXITCODE -ne 0){throw 'Final profile relocation and migration verification failed.'}
             Write-Host 'PASS: final profile relocation and migration verification.'
             $env:SF_GALLERY_REAL_RENDER='0'
-            dotnet test $testProject --no-build --no-restore -c Release -p:ScenarioForgeTestBuild=true -p:ScenarioForgeNativeBuild=true --filter 'FullyQualifiedName~GeneratorDialogChecks|FullyQualifiedName~GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView|FullyQualifiedName~WorkspaceMapRouteFollowsWorldDetailsAndRespectsWorkspaceLifecycle|FullyQualifiedName~LocalizationChecks|FullyQualifiedName~TestUpdateButtonCannotInvokeProductionRoute|FullyQualifiedName~IsolatedProjectOwnershipChecks|FullyQualifiedName~UniverseCoordinatorChecks|FullyQualifiedName~WorkspaceDictationControllerChecks|FullyQualifiedName~WorkspaceLoreMutationChecks|FullyQualifiedName~WorkspaceLoreNavigationStateChecks|FullyQualifiedName~GeneratorSessionOwnershipChecks|FullyQualifiedName~CloudDialogStateChecks|FullyQualifiedName~RelationLinkRetainsThemeWhileNavigationIsLocked|FullyQualifiedName~RelationshipGraphToggleKeepsListPageAndUsesExactReadOnlyTargets|FullyQualifiedName~ChronicleMultipleLinksNavigateAndPickerRetainsMissing|FullyQualifiedName~CommonFluentControlsUseLiveThemeAcrossHoverSelectionAndBusy|FullyQualifiedName~MaintenanceUiFailureChecks|FullyQualifiedName~CloudDialogPreservesFailureAndReportsResidualWarningBeforeReadiness' *> $log
+            dotnet test $testProject --no-build --no-restore -c Release -p:ScenarioForgeTestBuild=true -p:ScenarioForgeNativeBuild=true --filter 'FullyQualifiedName~GeneratorDialogChecks|FullyQualifiedName~SlavicGeneratorGenderAndPatronymicSelectionUsesExactPools|FullyQualifiedName~GeneratorNavigationImmediatelyFollowsProjectNotesAndRetainsView|FullyQualifiedName~WorkspaceMapRouteFollowsWorldDetailsAndRespectsWorkspaceLifecycle|FullyQualifiedName~LocalizationChecks|FullyQualifiedName~TestUpdateButtonCannotInvokeProductionRoute|FullyQualifiedName~IsolatedProjectOwnershipChecks|FullyQualifiedName~UniverseCoordinatorChecks|FullyQualifiedName~WorkspaceDictationControllerChecks|FullyQualifiedName~WorkspaceLoreMutationChecks|FullyQualifiedName~WorkspaceLoreNavigationStateChecks|FullyQualifiedName~GeneratorSessionOwnershipChecks|FullyQualifiedName~CloudDialogStateChecks|FullyQualifiedName~RelationLinkRetainsThemeWhileNavigationIsLocked|FullyQualifiedName~RelationshipGraphToggleKeepsListPageAndUsesExactReadOnlyTargets|FullyQualifiedName~ChronicleMultipleLinksNavigateAndPickerRetainsMissing|FullyQualifiedName~CommonFluentControlsUseLiveThemeAcrossHoverSelectionAndBusy|FullyQualifiedName~MaintenanceUiFailureChecks|FullyQualifiedName~CloudDialogPreservesFailureAndReportsResidualWarningBeforeReadiness' *> $log
             if($LASTEXITCODE -ne 0){throw 'Final generator, atlas and localization UI verification failed.'}
             Write-Host 'PASS: final generator, atlas and localization UI verification.'
             $delivery=Join-Path $env:RUNNER_TEMP 'native-checksum-delivery'
-            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel -PriorReleaseVersion '0.8.35' -PriorManifestSha256 '1590bd31283d25ac468ee0406f5fc9c941dd8da0f4bce8f97293f88a5cecabd4'
+            & ./scenario/tools/Build-NativeRelease.ps1 -NuGetConfig $config -Output $delivery -SourceRevision $env:SCENARIO_SHA -ChecksumChannel -PriorReleaseVersion '0.8.36' -PriorManifestSha256 '41a834771966e212818a6501b6e2990763de106951f7ee42be9d07a068880be1'
             $p=Get-Content -LiteralPath (Join-Path $delivery 'release-payload.json') -Raw | ConvertFrom-Json
             # Update only the unsigned normal-channel descriptive release notes.
-            $p.release.releaseNotes='Scenario Forge 0.8.36 - Accept FictionLab exports with disabled empty Introduction and Greeting fields while preserving reviewed existing-universe updates. Switch between Relations list and an interactive read-only graph. Link one chronicle event to multiple character histories without duplicating content or removing unrelated links. Installer 0.1.22; shared editor preview.14 and document format 1.0 retained.'
+            $p.release.releaseNotes='Scenario Forge 0.8.37 - Nine offline Slavic name collections: Russian, Ukrainian, Belarusian, Polish, Czech, Slovak, Serbian, Croatian and Bulgarian. Gender-appropriate surname forms, optional patronymics for Russian, Ukrainian and Bulgarian, and Latin-script output. 4,346 given names, 17,849 surname forms and 614 patronymic forms. Existing collections and profiles retained. Installer 0.1.23; shared editor preview.14 and document format 1.0 retained.'
             [IO.File]::WriteAllText((Join-Path $delivery 'release-payload.json'),($p | ConvertTo-Json -Depth 8 -Compress),[Text.UTF8Encoding]::new($false))
-            if($p.release.version -ne '0.8.36' -or $p.release.components.editorVersion -ne '0.1.0-preview.14' -or $p.release.components.editorSourceRevision -cne $env:FORGE_SHA -or $p.release.components.applicationSourceRevision -cne $env:SCENARIO_SHA -or $p.release.components.launcherVersion -ne '0.1.22' -or $p.release.components.documentFormatVersion -ne '1.0' -or $p.release.minimumLauncherVersion -cne '0.1.2'){throw 'Incompatible native upgrade package.'}
-            $installerZip=[IO.Compression.ZipFile]::OpenRead((Join-Path $delivery 'ScenarioForge-Installer-0.8.36-win-x64.zip'))
+            if($p.release.version -ne '0.8.37' -or $p.release.components.editorVersion -ne '0.1.0-preview.14' -or $p.release.components.editorSourceRevision -cne $env:FORGE_SHA -or $p.release.components.applicationSourceRevision -cne $env:SCENARIO_SHA -or $p.release.components.launcherVersion -ne '0.1.23' -or $p.release.components.documentFormatVersion -ne '1.0' -or $p.release.minimumLauncherVersion -cne '0.1.2'){throw 'Incompatible native upgrade package.'}
+            $installerZip=[IO.Compression.ZipFile]::OpenRead((Join-Path $delivery 'ScenarioForge-Installer-0.8.37-win-x64.zip'))
             try{
               $optional=@('ScenarioForge.Media','ScenarioForge.Media.Windows','NAudio','NAudio.Core','NAudio.WinMM','NAudio.Wasapi','ForgeBackup','ForgeGenerators.Core','ScenarioForge.CloudIntegration','ScenarioForge.GeneratorIntegration','Google.Apis','Google.Apis.Auth','Google.Apis.Core','Microsoft.Bcl.Cryptography','Microsoft.Identity.Client','Microsoft.IdentityModel.Abstractions','Newtonsoft.Json','System.CodeDom','System.Management','System.Security.Cryptography.ProtectedData')
               foreach($name in $optional){if(@($installerZip.Entries | Where-Object {$_.Name -ieq "$name.dll"}).Count -ne 0){throw 'Optional module in production Installer.'}}
@@ -314,7 +316,7 @@ jobs:
               if($names.Count -ne 21 -or @($names | Where-Object {$_ -in $optional}).Count -ne 0){throw 'Detached Installer dependency closure mismatch.'}
               Write-Host ("PASS: final production Installer closure: "+$names.Count+" libraries, no optional engines, "+$installerZip.Entries.Count+" entries.")
             }finally{$installerZip.Dispose()}
-            $appZip=[IO.Compression.ZipFile]::OpenRead((Join-Path $delivery 'ScenarioForge-Native-0.8.36-win-x64.zip'))
+            $appZip=[IO.Compression.ZipFile]::OpenRead((Join-Path $delivery 'ScenarioForge-Native-0.8.37-win-x64.zip'))
             try{foreach($name in @('ScenarioForge.Media.dll','ScenarioForge.Media.Windows.dll','ScenarioForge.Analysis.Engines.dll','ScenarioForge.Translation.Windows.dll','ScenarioForge.Speech.Windows.dll','ScenarioForge.CloudIntegration.dll','ScenarioForge.GeneratorIntegration.dll','ForgeBackup.dll','ForgeGenerators.Core.dll','Google.Apis.Auth.dll','Microsoft.Identity.Client.dll')){
               if($null -eq $appZip.GetEntry($name)){throw 'Required detached application module missing.'}
             }
@@ -365,8 +367,8 @@ jobs:
             try {
               $appAudit=Join-Path $auditRoot 'application'
               $installerAudit=Join-Path $auditRoot 'installer'
-              [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $delivery 'ScenarioForge-Native-0.8.36-win-x64.zip'),$appAudit)
-              [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $delivery 'ScenarioForge-Installer-0.8.36-win-x64.zip'),$installerAudit)
+              [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $delivery 'ScenarioForge-Native-0.8.37-win-x64.zip'),$appAudit)
+              [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $delivery 'ScenarioForge-Installer-0.8.37-win-x64.zip'),$installerAudit)
               Invoke-ProductionDependencyAudit '--publish' @('app',$appAudit)
               Invoke-ProductionDependencyAudit '--publish' @('worker',$appAudit)
               Invoke-ProductionDependencyAudit '--publish' @('installer',$installerAudit)
@@ -376,11 +378,11 @@ jobs:
               Write-Host 'PASS: actual production dependency and artifact inventory.'
             }finally{Remove-Item -LiteralPath $auditRoot -Recurse -Force -ErrorAction SilentlyContinue}
 
-            $prior=Join-Path $env:RUNNER_TEMP 'verified-0835-checksums.json'
-            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.35/native-latest.checksums.json' -OutFile $prior
-            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne '1590bd31283d25ac468ee0406f5fc9c941dd8da0f4bce8f97293f88a5cecabd4'){throw 'Previous immutable release manifest differs.'}
+            $prior=Join-Path $env:RUNNER_TEMP 'verified-0836-checksums.json'
+            Invoke-WebRequest -Uri 'https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.36/native-latest.checksums.json' -OutFile $prior
+            if((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant() -cne '41a834771966e212818a6501b6e2990763de106951f7ee42be9d07a068880be1'){throw 'Previous immutable release manifest differs.'}
             $old=Get-Content -LiteralPath $prior -Raw | ConvertFrom-Json
-            if($old.release.version -ne '0.8.35' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.35 cannot use update.'}
+            if($old.release.version -ne '0.8.36' -or $old.release.components.documentFormatVersion -ne $p.release.components.documentFormatVersion -or [version]$old.release.components.launcherVersion -lt [version]$p.release.minimumLauncherVersion){throw 'Existing 0.8.36 cannot use update.'}
             Write-Host 'PASS: exact previous checksum manifest and document-format/launcher compatibility.'
           } finally {
             Remove-Item -LiteralPath $log,$config -Force -ErrorAction SilentlyContinue
@@ -404,7 +406,7 @@ jobs:
   publish:
     # Candidate runs are intentionally non-publishing. Explicit approved
     # release requests only; no release based on a green editor test alone.
-    # 0.8.36 owner approved the normal update; retain the explicit commit marker gate.
+    # 0.8.37 owner approved the normal update; retain the explicit commit marker gate.
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[native-publish-approved]')
     needs: package
     runs-on: ubuntu-latest
@@ -422,4 +424,4 @@ jobs:
       - name: Verify exact packages and publish automatic channel
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/native_release.py publish-checksums delivery 0.8.36 85beae7a4026450b110533c77a05d69bba6a0c4c 1439899237e2bf5956227e44dab7d1c47868f045 unused
+        run: python3 tools/native_release.py publish-checksums delivery 0.8.37 874d7c61f1047aa717305ec4fd4d774c25f1e26f 1439899237e2bf5956227e44dab7d1c47868f045 unused
