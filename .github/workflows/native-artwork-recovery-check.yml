@@ -212,6 +212,8 @@ jobs:
               if(-not (Select-String -LiteralPath $log -SimpleMatch $marker)){throw 'Modular portable regression absent.'}
               Write-Host $marker
             }
+            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS Slavic literal names, gender-appropriate surnames, optional patronymics and profile persistence')){throw 'Slavic generator regression evidence absent.'}
+            Write-Host 'PASS: Slavic literal name and gender-appropriate surname membership, optional patronymics, and profile roundtrip.'
             Invoke-PrivateDotnet 'Portable interactive map regression' @('run','--project','scenario/tests/ForgeMaps.CoreChecks','-c','Release')
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps atlas core checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps long trace and automatic region checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: faint dashed boundary separates nearly identical territory') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps region touch-up checks') -or -not (Select-String -LiteralPath $log -SimpleMatch 'PASS: ForgeMaps draft edit session checks')){throw 'Interactive map regression evidence absent.'}
             Invoke-PrivateDotnet 'Existing native storage regression' @('run','--project','scenario/tests/ScenarioForge.NativeStorageChecks','-c','Release')
@@ -221,8 +223,6 @@ jobs:
             Write-Host 'PASS: FictionLab false-only empty section compatibility and source-preserving reviewed update.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'SF_CHRONICLE_LINK_PASS')){throw 'Shared timeline association regression evidence absent.'}
             Write-Host 'PASS: shared timeline event identity, linked histories, independent ordering and recovery.'
-            if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS Slavic literal names, gender-appropriate surnames, optional patronymics and profile persistence')){throw 'Slavic generator regression evidence absent.'}
-            Write-Host 'PASS: Slavic literal name and gender-appropriate surname membership, optional patronymics, and profile roundtrip.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: cloud staging cleanup preserves original failure, cancellation and private warning categories.')){throw 'Cloud staging cleanup regression evidence absent.'}
             Write-Host 'PASS: cloud staging cleanup preserves original failure, cancellation and private warning categories.'
             if(-not (Select-String -LiteralPath $log -SimpleMatch 'PASS: cloud credential platform boundary and legacy Windows DPAPI compatibility.')){throw 'Windows DPAPI compatibility evidence absent.'}
