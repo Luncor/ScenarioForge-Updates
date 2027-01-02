@@ -592,7 +592,7 @@ jobs:
                 if((Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha){throw 'Immutable rehearsal input differs.'}
               }
               $url='https://github.com/Luncor/ScenarioForge-Updates/releases/download/native-v0.8.36/'
-              Get-RehearsalInput ($url+'native-latest.checksums.json') (Join-Path $previous 'release.checksums.json') '1590bd31283d25ac468ee0406f5fc9c941dd8da0f4bce8f97293f88a5cecabd4'
+              Get-RehearsalInput ($url+'native-latest.checksums.json') (Join-Path $previous 'release.checksums.json') '41a834771966e212818a6501b6e2990763de106951f7ee42be9d07a068880be1'
               Get-RehearsalInput ($url+'ScenarioForge-Native-0.8.36-win-x64.zip') (Join-Path $previous 'ScenarioForge-Native-0.8.36-win-x64.zip') '112a34c27af032ea4bf530a9076318ebc9bb9041a3b29d4c34e8071cdd930679'
               Get-RehearsalInput ($url+'ScenarioForge-Installer-0.8.36-win-x64.zip') (Join-Path $previous 'ScenarioForge-Installer-0.8.36-win-x64.zip') '5b42093990d9cf6a614999041b1c5ee6471c79593f6bbdcff0684dfd509fd9b4'
               if((Test-Path (Join-Path $env:LOCALAPPDATA 'ScenarioForge')) -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs/ScenarioForge'))){throw 'Unexpected existing fixture profile or installation.'}
